@@ -1,0 +1,29 @@
+[project]
+name = "trampoline-competition-scheduler"
+version = "0.2.0"
+description = "Organise TrampOnline competitor and judge exports into flights, people and (later) schedules."
+readme = "README.md"
+license = "MIT"
+requires-python = ">=3.15"
+dependencies = [
+    "pandas>=3.0",
+    "python-calamine>=0.3",
+    "xlsxwriter>=3.0",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8.0",
+    "openpyxl>=3.1",
+]
+
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools]
+packages = ["trampoline_scheduler"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = [".", "tests"]
