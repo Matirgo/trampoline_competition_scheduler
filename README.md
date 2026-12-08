@@ -20,10 +20,19 @@ Use `--data-dir`, `--competitors` and `--judges` to point it at another competit
 
 ### Competition Settings
 Settings that change from year to year are in `config/competition.toml`. Each setting has a comment explaining it, and anything left out uses its default:
-- `[[days]]`: each day's name, start and end time, an optional fixed break time, and any classes that must run that day.
+- `[[days]]`: each day's name, start and end time, whether it has a break and an optional fixed break time, and any classes that must run that day.
 - `[timings]`: set-up, general warm-up, break, warm-up after the break and set-down, and when the break may start.
-- `[venue]`: the number of trampolines, which ones are Ultimates, and the number of DMT and tumbling panels.
-- `[flights]`: flight sizes, whether small flights may be merged, minutes per competitor, warm-up per flight and the longest a flight may take.
+- `[venue]`:
+  - the number of trampolines and which ones are Ultimates
+  - the number of DMT and tumbling panels
+  - how many trampolines to use: all, a number, or the fewest that fit
+  - whether to keep one free for free bouncing when there are 4 or more
+- `[flights]`:
+  - flight sizes
+  - whether small flights may be merged, and which classes never are
+  - the least and the preferred minutes per competitor
+  - warm-up per flight
+  - the longest a flight may take
 - `[judging]`:
   - `goal`: fewest judges, or finish earliest
   - `judge_breaks`: give every judge a break
@@ -53,7 +62,10 @@ pytest
 | `trampoline_scheduler/levels.py` | Turns competitor and judge levels into one numeric scale. |
 | `trampoline_scheduler/people.py` | One record per person, linking competition entries with judging details. |
 | `trampoline_scheduler/settings.py` | Reads and checks `config/competition.toml`. |
+| `trampoline_scheduler/flight_groups.py` | Merges small flights into flight groups, each judged by one set of judges. |
+| `trampoline_scheduler/eligibility.py` | Who could take a role on a panel. |
 | `trampoline_scheduler/judging_report.py` | The "do we have enough judges?" report. |
+| `trampoline_scheduler/timetable.py` | Places flight groups on panels and times for each day. |
 | `trampoline_scheduler/pipeline.py` | Runs every step in order. |
 | `tests/` | Tests, including checks that the sample outputs don't change unexpectedly. |
 | `docs/Scheduling_Plan.md` | The original plan for building judging panels and the schedule. |
@@ -68,23 +80,21 @@ The current version of the programme is capable of doing the following operation
 - Correctly encode any corrupted characters, such as names with special characters like accents (including all fadas), or the ampersand (&) symbol.
 - Organise competitors by discipline (TRA, DMT, TUM, and TRS), level within the discipline, name, and club.
 - Perform flight calculations based on the number of competitors in each level and category.
-  - There is no functionality to merge multiple categories together just yet.
-  - I.e. There are only eight competitors in the Novice level across both categoires, so Novice Men and Novice Women are combined.
+- Merge small flights (`10_Flights.csv`). Both genders of a level, or two adjacent levels, are merged when the merged flight stays within the flight cap and there are still enough qualified judges for it. For example, Advanced Men (3) and Advanced Women (4) become one flight of 7.
 - Export this organised list into a stylised .xlsx Excel format, with a box around every flight.
 - Build one record per person, linking what they compete in with what they can judge, matched on name and club.
   - Synchro entries are split so both partners get the entry, with each other as partner.
   - Competitors with no judging entry, judges with no competition entry, duplicates, and classes with no level (Disability) are listed in a report for the organisers. A close name match in the same club is suggested where one exists.
   - Blank `pref_` columns are added for the organisers to mark judge preferences.
 - Check whether a judge can take a given role on a given class (`JudgeProfile.can_judge`).
+- Build a timetable (`11_Timetable.csv`): every flight group on a panel and time, with set-up, warm-ups, the break and set-down, following `docs/Scheduling_Rules.md`.
 - Report whether there are enough judges (`09_Judging_Report.xlsx`). For every class and role, it shows how many judges are qualified, how many are one level below, and any shortages. It also lists what each judge can do, and anything to check, such as judges not available on any competition day.
 
 ### Next Major Steps
 - **WIP - Matas:** Provide a full breakdown of what the programme can do, as well as future features to be implemented.
 - **WIP - Matas:** Judges are now matched to competitors and can be checked against a class, but they are not yet assigned to panels.
   - DMT (Levels 1-6) and TUM (Levels 1-4) classes use their level number on the TRI scale. TrampOnline gives judges no DMT or TUM level, so a DMT Level 3 class needs a judge whose TRI level for the role is Intervanced or higher. Any class's level can be changed in `config/competition.toml`.
-- **WIP - Matas:** Scheduling, following `docs/Scheduling_Rules.md`. The settings and the judges report are done. Still to do:
-  - merging small flights
-  - the timetable
+- **WIP - Matas:** Scheduling, following `docs/Scheduling_Rules.md`. The settings, flight merging, the judges report and a first timetable are done. Still to do:
   - assigning judges to panels
   - the competition workbook
 - **Not started - Anyone:** Include a required medal counter!

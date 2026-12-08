@@ -1,0 +1,38 @@
+﻿Day,Start,End,Panel,Activity,Flight Group,Flight,Competitors,Minutes per Competitor
+Saturday,09:00,09:30,All panels,Set-up,,,,
+Saturday,09:30,10:00,All panels,General warm-up,,,,
+Saturday,10:00,10:15,Trampoline 1 (Ultimate),Warm-up,Intermediate Women,1 of 1,9.0,
+Saturday,10:00,10:15,Trampoline 2,Warm-up,Novice Men,1 of 1,9.0,
+Saturday,10:00,10:15,Trampoline 3,Warm-up,Intermediate Men,1 of 1,6.0,
+Saturday,10:15,10:55,Trampoline 1 (Ultimate),Competing,Intermediate Women,1 of 1,9.0,4.4
+Saturday,10:15,10:55,Trampoline 2,Competing,Novice Men,1 of 1,9.0,4.4
+Saturday,10:15,10:40,Trampoline 3,Competing,Intermediate Men,1 of 1,6.0,4.2
+Saturday,10:40,10:55,Trampoline 3,Warm-up,Novice Women,1 of 1,8.0,
+Saturday,10:55,11:10,Trampoline 1 (Ultimate),Warm-up,Advanced Men + Advanced Women,1 of 1,7.0,
+Saturday,10:55,11:30,Trampoline 3,Competing,Novice Women,1 of 1,8.0,4.4
+Saturday,11:10,11:45,Trampoline 1 (Ultimate),Competing,Advanced Men + Advanced Women,1 of 1,7.0,5.0
+Saturday,11:30,11:45,DMT 1,Warm-up,DMT Level 1 + DMT Level 2,1 of 1,7.0,
+Saturday,11:30,11:45,Trampoline 3,Warm-up,Synchro Level 3,1 of 1,4.0,
+Saturday,11:45,12:15,DMT 1,Competing,DMT Level 1 + DMT Level 2,1 of 1,7.0,4.3
+Saturday,11:45,12:05,Trampoline 3,Competing,Synchro Level 3,1 of 1,4.0,5.0
+Saturday,12:05,12:20,Trampoline 1 (Ultimate),Warm-up,Elite-Pro Men + Elite-Pro Women,1 of 1,5.0,
+Saturday,12:15,12:30,DMT 1,Warm-up,DMT Level 3,1 of 1,2.0,
+Saturday,12:20,12:45,Trampoline 1 (Ultimate),Competing,Elite-Pro Men + Elite-Pro Women,1 of 1,5.0,5.0
+Saturday,12:30,12:40,DMT 1,Competing,DMT Level 3,1 of 1,2.0,5.0
+Saturday,12:45,13:45,All panels,Break,,,,
+Saturday,13:45,14:00,All panels,Warm-up after break,,,,
+Saturday,14:00,14:15,DMT 1,Warm-up,DMT Level 4 + DMT Level 5,1 of 1,6.0,
+Saturday,14:00,14:15,Tumbling 1,Warm-up,Tumbling Level 1 + Tumbling Level 2,1 of 1,12.0,
+Saturday,14:15,14:45,DMT 1,Competing,DMT Level 4 + DMT Level 5,1 of 1,6.0,5.0
+Saturday,14:15,15:00,Tumbling 1,Competing,Tumbling Level 1 + Tumbling Level 2,1 of 1,12.0,3.8
+Saturday,15:00,15:15,Trampoline 1 (Ultimate),Warm-up,Elite Men + Elite Women,1 of 1,10.0,
+Saturday,15:00,15:15,Trampoline 2,Warm-up,Synchro Level 1 + Synchro Level 2,1 of 1,11.0,
+Saturday,15:15,16:00,Trampoline 1 (Ultimate),Competing,Elite Men + Elite Women,1 of 1,10.0,4.5
+Saturday,15:15,16:00,Trampoline 2,Competing,Synchro Level 1 + Synchro Level 2,1 of 1,11.0,4.1
+Saturday,16:00,16:15,DMT 1,Warm-up,DMT Level 6,1 of 1,5.0,
+Saturday,16:00,16:15,Trampoline 2,Warm-up,Intervanced Men + Intervanced Women,1 of 1,11.0,
+Saturday,16:00,16:15,Tumbling 1,Warm-up,Tumbling Level 3 + Tumbling Level 4,1 of 1,5.0,
+Saturday,16:15,16:40,DMT 1,Competing,DMT Level 6,1 of 1,5.0,5.0
+Saturday,16:15,17:00,Trampoline 2,Competing,Intervanced Men + Intervanced Women,1 of 1,11.0,4.1
+Saturday,16:15,16:40,Tumbling 1,Competing,Tumbling Level 3 + Tumbling Level 4,1 of 1,5.0,5.0
+Saturday,17:00,17:30,All panels,Set-down,,,,

@@ -94,6 +94,9 @@ class Entry:
     partner: str | None = None
     team: str | None = None
     guest: bool = False
+    # Everyone in the entry, in the order TrampOnline gives them: one name, or
+    # both names of a synchro pair.
+    names: tuple = ()
 
 
 @dataclass(frozen=True)
@@ -274,6 +277,7 @@ def _entries_from_row(row, settings):
             partner=partner,
             team=_optional_text(row.get("Team")),
             guest=bool(row.get("Guest")) if pd.notna(row.get("Guest")) else False,
+            names=tuple(names),
         )
 
 

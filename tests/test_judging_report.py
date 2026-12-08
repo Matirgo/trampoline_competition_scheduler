@@ -21,7 +21,7 @@ def report_for(competitors, judge_rows, settings=None):
 
 
 def count(report, class_name, role):
-    return next(c for c in report.role_counts if c.needs.class_name == class_name and c.role == role)
+    return next(c for c in report.role_counts if class_name in c.needs.class_names and c.role == role)
 
 
 def test_a_competitor_is_not_counted_for_their_own_class():
@@ -96,7 +96,7 @@ def test_a_synchro_pair_is_one_entry_and_both_partners_are_left_out():
          judge_row(12, "Ena Walsh", "UL", judge_synchro="Yes")],
     )
     desync = count(report, "Synchro Level 1", "desync")
-    assert desync.needs.entries == 1
+    assert desync.needs.entry_count == 1
     assert desync.needed == 3
     assert [p.name for p in desync.qualified] == ["Ena Walsh"]
     assert count(report, "Synchro Level 1", "dd").needed == 2
@@ -115,3 +115,14 @@ def test_the_report_workbook_has_its_sheets_in_order(tmp_path):
     path = tmp_path / "report.xlsx"
     write_judging_report(path, report)
     assert load_workbook(path).sheetnames == ["Summary", "By Class", "Judges", "Checks"]
+
+
+def test_class_names_in_the_settings_that_match_no_entry_are_reported():
+    report = report_for(
+        competitor_rows((1, "Cara Dunne", "UCD", "Novice Women", "TRI", None, False, 1)),
+        [judge_row(10, "Ena Walsh", "UL")],
+        Settings(flights=FlightSettings(keep_separate=("Novice Women", "Novise Men", "TRS")),
+                 days=(DaySettings(name="Saturday", classes=("Elite Men",)),)),
+    )
+    found = [name for issue, name, *_ in report.checks if issue == "Class in the settings not found"]
+    assert found == ["Novise Men", "Elite Men"]

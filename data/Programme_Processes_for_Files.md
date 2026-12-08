@@ -10,7 +10,8 @@ Every step below is run by `python -m trampoline_scheduler`, using the modules i
 | Competitor List | 05 | `export.py` |
 | Flights | 06 | `flights.py` |
 | People and Match Report | 07, 08 | `people.py` |
-| Judging Report | 09 | `judging_report.py` |
+| Flight Groups and Judging Report | 09, 10 | `flight_groups.py`, `judging_report.py` |
+| Timetable | 11 | `timetable.py` |
 
 ## Data Import
 The programme will first import an Excel (.xls) file from TrampOnline. In the code, this is named as: **"TrampOnline_Sample_Competitors_Not_Encoded.xls"**.
@@ -46,9 +47,15 @@ Anything that couldn't be matched cleanly is listed in **"08_Match_Report.csv"**
 - the same name and club entered twice in one discipline, or twice in the judge file;
 - classes with no level, such as Disability, which are sorted into levels by hand.
 
+## Flight Groups
+The people from **"07_People.csv"** are put into flight groups: a class with all of its flights, or small classes merged into one flight (see `docs/Scheduling_Rules.md`). Each flight group is judged by the same judges throughout. Every flight is listed in **"10_Flights.csv"**, with its entries and the judge level it needs.
+
 ## Judging Report
-The people from **"07_People.csv"** and the panels in `config/competition.toml` give **"09_Judging_Report.xlsx"**, which answers "do we have enough judges?" before any scheduling. It has four sheets:
+The flight groups and the panels in `config/competition.toml` give **"09_Judging_Report.xlsx"**, which answers "do we have enough judges?" before any scheduling. It has four sheets:
 - **Summary:** the competition settings, judges available each day, the range of judges who could fill each role in each discipline, and any shortages.
-- **By Class:** one row per class and role, with the judges needed, how many are qualified (leaving out the class's own competitors and anyone not available on a competition day), whether that is *OK*, *No spare* or *Short*, and how many are one level below.
+- **By Class:** one row per class or merged flight and role, with the judges needed, how many are qualified (leaving out the class's own competitors and anyone not available on a competition day), whether that is *OK*, *No spare* or *Short*, and how many are one level below.
 - **Judges:** what each judge can do and on which days.
 - **Checks:** anything to look at, such as unclear availability or a discipline with entries but no panel.
+
+## Timetable
+The flight groups are placed on the panels for each day, following `docs/Scheduling_Rules.md`, giving **"11_Timetable.csv"**. It has one row per activity: set-up, the general warm-up, each flight's warm-up and competing time, the break and the warm-up after it, and set-down. Anything that couldn't be placed is listed as *Not placed*.

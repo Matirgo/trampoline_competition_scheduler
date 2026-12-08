@@ -2,7 +2,13 @@
 
 The rules the scheduler follows, agreed on 8 December 2026. They build on the ideas in `Scheduling_Plan.md`. Every number below is a default that the organisers can change in `config/competition.toml`.
 
-**Status:** the settings and the "do we have enough judges?" report (`09_Judging_Report.xlsx`) are built. Flight merging, the timetable, judge assignment and the competition workbook are still to do.
+**Status:** these are built:
+- the settings
+- flight merging (`10_Flights.csv`)
+- the "do we have enough judges?" report (`09_Judging_Report.xlsx`)
+- a first timetable (`11_Timetable.csv`)
+
+Judge assignment and the competition workbook are still to do.
 
 ## The Competition Day
 - A competition runs for one day, two days (Saturday and Sunday), or three (Friday evening, Saturday and Sunday).
@@ -13,6 +19,7 @@ The rules the scheduler follows, agreed on 8 December 2026. They build on the id
   - the warm-up after the break (default 15 minutes)
   - set-down at the end of the day (default 30 minutes)
 - There is one break a day, around the middle. The scheduler places it between 12:00 and 13:30 unless the organisers set a time.
+- A day can have no break, such as a Friday evening. It then has no warm-up after the break either.
 - Every time on the timetable is on a 5-minute mark (10:00, 10:05, 10:10 and so on). Clean times matter more than squeezing every minute.
 
 ## Panels
@@ -25,12 +32,34 @@ The rules the scheduler follows, agreed on 8 December 2026. They build on the id
   - genders can be mixed freely
   - a flight can have at most two levels, and they must be next to each other
   - a merged flight needs judges for its higher level
+  - a merge is only made if every role on the merged flight still has enough qualified judges who aren't competing in it. For example, if the only Elite-Pro DD competes in DMT Level 5, DMT Levels 5 and 6 aren't merged.
+  - the organisers can keep any class, or a whole discipline, from being merged (`keep_separate`)
+  - only classes that are a single flight are merged. Classes split into several flights, and classes without a level such as Disability, stay as they are.
+  - classes fixed to different days are never merged
+  - both genders of the same level are merged first. After that, the merge that gives the fullest flight goes first.
+- A class, or a merged flight, is a **flight group**. It keeps the same judges throughout, so the judges report, the timetable and the judging panels all work from flight groups.
 - There are no qualifying rounds or finals. Each competitor competes twice (set and voluntary) in their flight's block.
+
+## How the Timetable Is Built
+- **Days:** each flight group is given a day first. On each day, groups are placed one at a time on the panel where they can start soonest, lowest levels first. A group's flights run back to back on one panel, with the same judges.
+- **Shared competitors:** strict level order can get stuck on clashes between shared competitors. So a few orders that keep levels within about two of each other are also tried, and the best plan is kept. The orders are fixed, so the same files always give the same timetable.
+- **Trampolines used** (`trampolines_to_use`):
+  - **"all"** (default) uses every trampoline. With 4 or more, one is kept free for free bouncing (`free_bouncing`), unless the day needs it. The free one is the highest-numbered trampoline that isn't an Ultimate, and it shows on the timetable as *Free bouncing*.
+  - **A number** uses exactly that many.
+  - **"fewest"** uses as few as fit. It needs fewer judges at once but makes a tighter day, so it's an option rather than the default.
+- DMT and tumbling always use all their panels.
+- **"Fewest judges":** flights get as much time as fits. The scheduler first looks for a plan giving at least `preferred_minutes_per_competitor` (default 2.5), trying every allowed trampoline count. Only if none fits does it go lower, down to `minutes_per_competitor`, and that is reported as a tight day. With "fewest" and the preferred time set to the minimum, the day is packed as tightly as possible.
+- **"Finish earliest":** flights get `minutes_per_competitor` and the plan that finishes first is kept.
+- **Ultimates:** in both cases, Elite and Elite-Pro off an Ultimate counts against a plan, as does Advanced, but less. On a day with Elite or Elite-Pro, lower levels keep off the Ultimates.
+- **Breaks:** a day whose flights all finish before the break has no break.
+- **Not yet built:**
+  - letting a competitor be in two places at once as a last resort; for now, what doesn't fit is reported
+  - running a group's flights across the break
 
 ## Flight Timing
 - Each flight has its own warm-up straight before it competes, on its own trampoline (default 15 minutes, usually 10 to 20). That trampoline is not free for anything else at the time.
 - Competing time is about 2 minutes per competitor, covering both routines, rounded up to the next 5 minutes.
-- When there are plenty of panels, flights get more time. In one past competition, 12 competitors had a 10-minute warm-up and 30 to 50 minutes to compete. When panels are tight, they get less.
+- When there is spare time, flights get up to twice minutes_per_competitor, and each level above Novice 4% more again, so Elite-Pro gets 20% more than Novice. When there are plenty of panels, flights get more time. In one past competition, 12 competitors had a 10-minute warm-up and 30 to 50 minutes to compete. When panels are tight, they get less.
 - A flight takes at most an hour, warm-up included.
 - Fitting everything into the day comes first. Anything that can't fit is reported.
 

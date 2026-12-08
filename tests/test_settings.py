@@ -141,3 +141,50 @@ merge_small_flights = false
     assert settings.flights.max_flight_size == 10
     assert settings.flights.single_flight_limit == 15
     assert settings.flights.merge_small_flights is False
+
+
+def test_a_day_can_have_no_break(tmp_path):
+    settings = load_settings(write(tmp_path, """
+[[days]]
+name = "Friday"
+start = "18:00"
+end = "20:30"
+has_break = false
+"""))
+    friday, = settings.days
+    assert friday.has_break is False
+    with pytest.raises(SettingsError, match="leave out break_start"):
+        load_settings(write(tmp_path, '[[days]]\nname = "Friday"\nhas_break = false\nbreak_start = "19:00"\n'))
+
+
+def test_keep_separate_is_read(tmp_path):
+    settings = load_settings(write(tmp_path, '[flights]\nkeep_separate = ["Elite-Pro Men", " TRS "]\n'))
+    assert settings.flights.keep_separate == ("Elite-Pro Men", "TRS")
+    with pytest.raises(SettingsError, match="keep_separate must be a list"):
+        load_settings(write(tmp_path, '[flights]\nkeep_separate = "TRS"\n'))
+
+
+def test_trampoline_use_and_preferred_time_are_read(tmp_path):
+    settings = load_settings(write(tmp_path, """
+[venue]
+trampolines = 4
+trampolines_to_use = 3
+free_bouncing = false
+
+[flights]
+preferred_minutes_per_competitor = 3
+"""))
+    assert settings.venue.trampolines_to_use == 3
+    assert settings.venue.free_bouncing is False
+    assert settings.flights.preferred_minutes_per_competitor == 3.0
+    assert Settings().venue.trampolines_to_use == "all"
+
+
+@pytest.mark.parametrize("text, message", [
+    ('[venue]\ntrampolines = 3\ntrampolines_to_use = 4\n', "trampolines_to_use must be"),
+    ('[venue]\ntrampolines_to_use = "most"\n', "trampolines_to_use must be"),
+    ('[flights]\npreferred_minutes_per_competitor = 1.5\n', "no smaller than minutes_per_competitor"),
+])
+def test_unusable_trampoline_and_time_settings_are_errors(tmp_path, text, message):
+    with pytest.raises(SettingsError, match=message):
+        load_settings(write(tmp_path, text))

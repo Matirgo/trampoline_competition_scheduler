@@ -23,7 +23,10 @@ def split_into_flights(df, max_flight_size=MAX_FLIGHT_SIZE, single_flight_limit=
     A class of up to `single_flight_limit` competitors is a single flight.
     Larger classes get the fewest flights of at most `max_flight_size`, with
     any extra competitors going one each to the earliest flights.
+
+    `df` is a data frame or a list. Each flight is the same type.
     """
+    rows = df.iloc if hasattr(df, "iloc") else df
     total = len(df)
     if total <= single_flight_limit:
         return [df.copy()]
@@ -36,7 +39,7 @@ def split_into_flights(df, max_flight_size=MAX_FLIGHT_SIZE, single_flight_limit=
     start = 0
     for i in range(n_flights):
         size = base + (1 if i < extras else 0)
-        flights.append(df.iloc[start:start + size].copy())
+        flights.append(rows[start:start + size].copy())
         start += size
     return flights
 

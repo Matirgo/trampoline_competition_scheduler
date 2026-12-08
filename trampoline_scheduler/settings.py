@@ -144,9 +144,14 @@ class FlightSettings:
     max_flight_size: int = 12
     # Merge small flights (up to max_flight_size, at most two adjacent levels).
     merge_small_flights: bool = True
-    # Competing time per competitor, covering both routines. A ballpark: the
-    # scheduler stretches it when there is time to spare.
+    # ClassNames, or whole disciplines ("TRS"), that are never merged.
+    keep_separate: tuple = ()
+    # The least competing time per competitor, covering both routines. The
+    # scheduler gives more when there is time to spare.
     minutes_per_competitor: int = 2
+    # The time per competitor the scheduler aims for. It only goes below this,
+    # down to minutes_per_competitor, when nothing else fits.
+    preferred_minutes_per_competitor: float = 2.5
     # Warm-up for each flight, straight before it competes.
     warmup_minutes: int = 15
     # Longest a flight may take, warm-up included.
@@ -175,6 +180,8 @@ class DaySettings:
     name: str = "Saturday"
     start: str = "09:00"
     end: str = "18:00"
+    # False for a day with no break, such as a Friday evening.
+    has_break: bool = True
     # Fixed break start, or None to let the scheduler place it.
     break_start: str | None = None
     # ClassNames that must run on this day.
@@ -190,6 +197,17 @@ class VenueSettings:
     ultimates: tuple = (1,)
     dmt_panels: int = 0
     tumbling_panels: int = 0
+    # "all" (every trampoline, keeping one free for free bouncing when there
+    # are 4 or more), a number of trampolines, or "fewest" (as few as fit).
+    trampolines_to_use: str | int = "all"
+    # With "all" and 4 or more trampolines, keep one free for free bouncing
+    # unless it's needed to fit the day.
+    free_bouncing: bool = True
+
+
+ALL_TRAMPOLINES = "all"
+FEWEST_TRAMPOLINES = "fewest"
+FREE_BOUNCING_FROM = 4  # Trampolines needed before one is kept for free bouncing.
 
 
 @dataclass(frozen=True)
@@ -323,7 +341,17 @@ def _flights(data):
     if values["single_flight_limit"] < values["max_flight_size"]:
         raise SettingsError("[flights] single_flight_limit can't be smaller than max_flight_size")
     merge = _bool(data.get("merge_small_flights", defaults.merge_small_flights), "flights.merge_small_flights")
-    return FlightSettings(merge_small_flights=merge, **values)
+    keep_separate = data.get("keep_separate", [])
+    if not isinstance(keep_separate, list) or not all(isinstance(n, str) for n in keep_separate):
+        raise SettingsError('[flights] keep_separate must be a list of ClassNames or disciplines, '
+                            'such as ["Synchro Level 1", "DMT"]')
+    preferred = data.get("preferred_minutes_per_competitor", defaults.preferred_minutes_per_competitor)
+    if (isinstance(preferred, bool) or not isinstance(preferred, (int, float))
+            or preferred < values["minutes_per_competitor"]):
+        raise SettingsError("[flights] preferred_minutes_per_competitor must be a number no smaller than "
+                            f"minutes_per_competitor ({values['minutes_per_competitor']}), not {preferred!r}")
+    return FlightSettings(merge_small_flights=merge, keep_separate=tuple(n.strip() for n in keep_separate),
+                          preferred_minutes_per_competitor=float(preferred), **values)
 
 
 def _timings(data):
@@ -354,11 +382,15 @@ def _days(data):
         end = _clock(day.get("end", DaySettings.end), f"{where}.end")
         if minutes_of(start) >= minutes_of(end):
             raise SettingsError(f"[[days]] {day['name']}: start must be before end")
+        has_break = _bool(day.get("has_break", True), f"{where}.has_break")
         break_start = day.get("break_start")
+        if not has_break and break_start not in (None, ""):
+            raise SettingsError(f"[[days]] {day['name']}: has_break is false, so leave out break_start")
         days.append(DaySettings(
             name=str(day["name"]).strip(),
             start=start,
             end=end,
+            has_break=has_break,
             break_start=None if break_start in (None, "") else _clock(break_start, f"{where}.break_start"),
             classes=tuple(str(c).strip() for c in day.get("classes", [])),
         ))
@@ -375,9 +407,16 @@ def _venue(data):
                       for n in data.get("ultimates", defaults.ultimates))
     if any(n > trampolines for n in ultimates):
         raise SettingsError(f"[venue] ultimates must be trampoline numbers from 1 to {trampolines}")
+    to_use = data.get("trampolines_to_use", defaults.trampolines_to_use)
+    if to_use not in (ALL_TRAMPOLINES, FEWEST_TRAMPOLINES) and not (
+            isinstance(to_use, int) and not isinstance(to_use, bool) and 1 <= to_use <= trampolines):
+        raise SettingsError(f'[venue] trampolines_to_use must be "{ALL_TRAMPOLINES}", "{FEWEST_TRAMPOLINES}" '
+                            f"or a number from 1 to {trampolines}, not {to_use!r}")
     return VenueSettings(
         trampolines=trampolines,
         ultimates=tuple(sorted(set(ultimates))),
+        trampolines_to_use=to_use,
+        free_bouncing=_bool(data.get("free_bouncing", defaults.free_bouncing), "venue.free_bouncing"),
         dmt_panels=_whole_number(data.get("dmt_panels", defaults.dmt_panels), "venue.dmt_panels"),
         tumbling_panels=_whole_number(data.get("tumbling_panels", defaults.tumbling_panels),
                                       "venue.tumbling_panels"),
@@ -386,15 +425,21 @@ def _venue(data):
 
 def _check_days_fit(settings):
     """Each day must have room for set-up, warm-up, the break and set-down."""
-    t = settings.timings
-    fixed = (t.setup_minutes + t.general_warmup_minutes + t.break_minutes
-             + t.after_break_warmup_minutes + t.setdown_minutes)
     for day in settings.days:
         length = minutes_of(day.end) - minutes_of(day.start)
+        fixed = non_competing_minutes(settings.timings, day)
         if length <= fixed:
             raise SettingsError(
                 f"{day.name} is {length} minutes long, but set-up, warm-ups, the break and "
                 f"set-down take {fixed} minutes, which leaves no time to compete")
+
+
+def non_competing_minutes(timings, day):
+    """Minutes of a day with no competing: set-up, warm-ups, the break (if any) and set-down."""
+    minutes = timings.setup_minutes + timings.general_warmup_minutes + timings.setdown_minutes
+    if day.has_break:
+        minutes += timings.break_minutes + timings.after_break_warmup_minutes
+    return minutes
 
 
 def minutes_of(clock):

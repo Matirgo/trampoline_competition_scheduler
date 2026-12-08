@@ -18,6 +18,8 @@
 # against the judges' availability in TrampOnline ("Saturday only"), so use the
 # day's name.
 #   start, end:   when the venue is in use, including set-up and set-down.
+#   has_break:    false for a day with no break, such as a Friday evening.
+#                 Default true.
 #   break_start:  leave out to let the scheduler place the break between
 #                 break_earliest and break_latest (see [timings]).
 #   classes:      ClassNames that must run on this day. Leave out to let the
@@ -29,7 +31,13 @@ end = "18:00"
 # break_start = "13:00"
 # classes = ["Elite Men", "Elite Women"]
 
-# A second day, for example:
+# More days, for example:
+# [[days]]
+# name = "Friday"
+# start = "17:00"
+# end = "21:00"
+# has_break = false
+#
 # [[days]]
 # name = "Sunday"
 # start = "09:00"
@@ -55,6 +63,13 @@ trampolines = 3        # Usually 1 to 5.
 ultimates = [1]        # Trampoline numbers that are Ultimates. They take Elite-Pro and Elite first, then Advanced.
 dmt_panels = 1         # 0 if there is no DMT.
 tumbling_panels = 1    # 0 if there is no tumbling.
+# "all" uses every trampoline. "fewest" uses as few as fit the day, which needs
+# fewer judges at once but makes a tighter day. A number uses that many.
+# Default "all".
+trampolines_to_use = "all"
+# With "all" and 4 or more trampolines, keep one free for free bouncing unless
+# it's needed to fit the day. Default true.
+free_bouncing = true
 
 # ---------------------------------------------------------------------------
 # Flights
@@ -63,7 +78,9 @@ tumbling_panels = 1    # 0 if there is no tumbling.
 single_flight_limit = 15     # A class of up to this many stays as one flight. Default 15.
 max_flight_size = 12         # Larger classes are split into flights of at most this many. Default 12.
 merge_small_flights = true   # Merge small flights of up to max_flight_size, at most two adjacent levels. Default true.
-minutes_per_competitor = 2   # Competing time for both routines. A ballpark: stretched when there is time. Default 2.
+keep_separate = []           # ClassNames or whole disciplines never to merge, e.g. ["Elite-Pro Men", "TRS"].
+minutes_per_competitor = 2   # The least competing time for both routines. Default 2.
+preferred_minutes_per_competitor = 2.5  # The time aimed for. Only goes lower when nothing else fits. Default 2.5.
 warmup_minutes = 15          # Warm-up for each flight, straight before it competes. Usually 10 to 20. Default 15.
 max_flight_minutes = 60      # Longest a flight may take, warm-up included. Default 60.
 

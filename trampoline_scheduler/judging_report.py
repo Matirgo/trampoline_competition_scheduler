@@ -1,8 +1,9 @@
 """
 "Do we have enough judges?": a report written before any scheduling.
 
-For every class it counts the judges who could fill each role on its panel,
-and flags roles that are short. It also lists every judge with what they can
+For every flight group (a class, or small classes merged into one flight) it
+counts the judges who could fill each role on its panel, and flags roles that
+are short. It also lists every judge with what they can
 do, and anything in the judge file the organisers should check.
 
 The counts are the most that could ever be available: a judge counted for one
@@ -12,12 +13,14 @@ reused many times, so a role with few spare judges is normal.
 """
 
 import math
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 
 import pandas as pd
 
+from .eligibility import available_any_day, can_fill
+from .flight_groups import DISCIPLINE_ORDER, FlightGroup, build_flight_groups
 from .levels import LEVEL_NAMES
-from .settings import ANYONE, OPEN_ROLES, PANEL_ROLES, PROFILE_ROLES, Settings
+from .settings import ANYONE, OPEN_ROLES, PANEL_ROLES, Settings
 
 # Roles with a level, which a judge one level below could fill as a last resort.
 LEVELLED_PANEL_ROLES = ("cjp", "dd", "execution")
@@ -27,28 +30,13 @@ OK, NO_SPARE, SHORT = "OK", "No spare", "Short"
 DISCIPLINE_NAMES = {
     "TRI": "Trampoline", "DMT": "Double-Mini", "TUM": "Tumbling", "TRS": "Synchro",
 }
-DISCIPLINE_ORDER = ("TRI", "TRS", "DMT", "TUM")
-
-
-@dataclass
-class ClassNeeds:
-    """One class and the panel it needs."""
-
-    discipline: str
-    class_name: str
-    level: int | None
-    judge_level: int
-    entries: int
-    flights: int
-    panel: dict
-    competitors: set = field(default_factory=set)  # person keys, who can't judge it
 
 
 @dataclass
 class RoleCount:
-    """How many judges could fill one role for one class."""
+    """How many judges could fill one role for one flight group."""
 
-    needs: ClassNeeds
+    needs: FlightGroup
     role: str
     needed: int
     qualified: list
@@ -66,7 +54,7 @@ class RoleCount:
 @dataclass
 class JudgingReport:
     settings: Settings
-    classes: list
+    classes: list  # FlightGroup
     role_counts: list
     judges: list  # Person, in the order of the judge file
     checks: list  # (issue, name, club, detail)
@@ -86,55 +74,12 @@ def flight_count(entries, flight_settings):
     return math.ceil(entries / flight_settings.max_flight_size)
 
 
-def class_needs(people, settings):
-    """Every class in the competition with the panel it needs, in discipline and level order."""
-    classes = {}
-    entry_ids = {}
-    for person in people.values():
-        for entry in person.entries:
-            key = (entry.discipline, entry.class_name)
-            if key not in classes:
-                classes[key] = ClassNeeds(
-                    discipline=entry.discipline,
-                    class_name=entry.class_name,
-                    level=entry.level,
-                    judge_level=entry.judge_level,
-                    entries=0,
-                    flights=0,
-                    panel=settings.judging.panel_for(entry.discipline, entry.level),
-                )
-                entry_ids[key] = set()
-            classes[key].competitors.add(person.key)
-            entry_ids[key].add(entry.entry_id)  # A synchro pair is one entry.
-
-    for key, needs in classes.items():
-        needs.entries = len(entry_ids[key])
-        needs.flights = flight_count(needs.entries, settings.flights)
-
-    def order(needs):
-        return (DISCIPLINE_ORDER.index(needs.discipline) if needs.discipline in DISCIPLINE_ORDER else 99,
-                needs.level if needs.level is not None else 99, needs.class_name)
-
-    return sorted(classes.values(), key=order)
-
-
-def can_fill(person, role, discipline, level, settings):
-    """Whether `person` could take panel `role` on a class of `discipline` needing judges of `level`."""
-    if role in OPEN_ROLES and settings.judging.open_roles.get(role) == ANYONE:
-        return True
-    return person.judging.can_judge(PROFILE_ROLES[role], discipline, level)
-
-
-def available_any_day(person, settings):
-    return any(person.judging.available_on(day) for day in settings.day_names)
-
-
-def build_judging_report(people, settings=None):
-    """Count the judges who could fill every role of every class."""
+def build_judging_report(people, settings=None, groups=None):
+    """Count the judges who could fill every role of every flight group."""
     settings = settings or Settings()
     judges = [p for p in people.values() if p.judging is not None]
     available = [p for p in judges if available_any_day(p, settings)]
-    classes = class_needs(people, settings)
+    classes = groups if groups is not None else build_flight_groups(people, settings)
 
     role_counts = []
     for needs in classes:
@@ -164,6 +109,19 @@ def _checks(people, judges, classes, settings):
         checks.append(("No DMT panel", "", "", "There are DMT entries but [venue] dmt_panels is 0"))
     if "TUM" in disciplines and venue.tumbling_panels == 0:
         checks.append(("No tumbling panel", "", "", "There are tumbling entries but [venue] tumbling_panels is 0"))
+
+    class_names = {name for group in classes for name in group.class_names}
+    named_in_settings = [
+        ("[judging.class_levels]", list(settings.judging.class_levels)),
+        ("[flights] keep_separate", [n for n in settings.flights.keep_separate if n not in disciplines
+                                     and n not in ("TRI", "TRS", "DMT", "TUM")]),
+        *((f"[[days]] {day.name} classes", list(day.classes)) for day in settings.days),
+    ]
+    for where, names in named_in_settings:
+        for name in names:
+            if name not in class_names:
+                checks.append(("Class in the settings not found", name, "",
+                               f"{where} names {name!r}, but no entry has that ClassName"))
 
     for person in judges:
         if not person.judging.availability_is_clear:
@@ -276,11 +234,13 @@ def _write_summary(writer, report, formats):
         panels.append(f"{venue.dmt_panels} DMT")
     if venue.tumbling_panels:
         panels.append(f"{venue.tumbling_panels} tumbling")
-    entries = sum(needs.entries for needs in report.classes)
+    entries = sum(needs.entry_count for needs in report.classes)
     for label, value in [
         ("Days", ", ".join(f"{d.name} {d.start}-{d.end}" for d in settings.days)),
         ("Panels", "; ".join(panels)),
-        ("Classes", len(report.classes)),
+        ("Classes", sum(len(g.classes) for g in report.classes)),
+        ("Flight groups (merged flights count once)", len(report.classes)),
+        ("Flights", sum(len(g.flights) for g in report.classes)),
         ("Entries", entries),
         ("People in the judge file", len(report.judges)),
         ("Most people needed on panels at once", peak_people_needed(report)),
@@ -315,12 +275,12 @@ def _write_summary(writer, report, formats):
     sheet.write(row, 0, "Shortages", formats["heading"])
     row += 1
     if report.shortages:
-        rows = [(c.needs.class_name, PANEL_ROLES[c.role], c.needed, len(c.qualified), len(c.one_level_below))
+        rows = [(c.needs.name, PANEL_ROLES[c.role], c.needed, len(c.qualified), len(c.one_level_below))
                 for c in report.shortages]
-        row = _table(sheet, row, ["Class", "Role", "Needed", "Qualified", "One level below"], rows,
+        row = _table(sheet, row, ["Class or merged flight", "Role", "Needed", "Qualified", "One level below"], rows,
                      formats, [], {2: formats["number"], 3: formats[SHORT], 4: formats["number"]})
     else:
-        sheet.write(row, 0, "None. Every role in every class has enough qualified judges.")
+        sheet.write(row, 0, "None. Every role in every class and merged flight has enough qualified judges.")
         row += 2
 
     if report.checks:
@@ -333,21 +293,21 @@ def _write_summary(writer, report, formats):
 
 def _write_by_class(writer, report, formats):
     sheet = writer.book.add_worksheet("By Class")
-    headers = ["Discipline", "Class", "Entries", "Flights", "Judge level needed", "Role", "Needed",
+    headers = ["Discipline", "Class or merged flight", "Entries", "Flights", "Judge level needed", "Role", "Needed",
                "Qualified", "Status", "One level below", "Qualified judges"]
     rows = []
     for count in report.role_counts:
         needs = count.needs
         rows.append((
-            DISCIPLINE_NAMES.get(needs.discipline, needs.discipline), needs.class_name, needs.entries,
-            needs.flights, LEVEL_NAMES[needs.judge_level], PANEL_ROLES[count.role], count.needed,
+            DISCIPLINE_NAMES.get(needs.discipline, needs.discipline), needs.name, needs.entry_count,
+            len(needs.flights), LEVEL_NAMES[needs.judge_level], PANEL_ROLES[count.role], count.needed,
             len(count.qualified), count.status,
             len(count.one_level_below) if count.role in LEVELLED_PANEL_ROLES and needs.judge_level > 1 else None,
             ", ".join(p.name for p in count.qualified)
             if count.role not in OPEN_ROLES or report.settings.judging.open_roles.get(count.role) != ANYONE
             else "Anyone",
         ))
-    _table(sheet, 0, headers, rows, formats, [13, 26, 9, 9, 13, 19, 9, 10, 10, 10, 80], {
+    _table(sheet, 0, headers, rows, formats, [13, 40, 9, 9, 13, 19, 9, 10, 10, 10, 80], {
         2: formats["number"], 3: formats["number"], 6: formats["number"], 7: formats["number"],
         8: lambda status: formats[status], 9: formats["number"], 10: formats["wrap"],
     })
@@ -360,7 +320,7 @@ def _write_judges(writer, report, formats):
     days = report.settings.day_names
     headers = ["Name", "Club", "Competes in", "Availability", *days, "CJP", "DD", "Execution", "HD",
                "Time of Flight", "Desync", "Marshal", "Manual Scorekeeper", "Digital Scorekeeper",
-               "DMT", "Tumbling", "Preferred role", "Classes they could judge"]
+               "DMT", "Tumbling", "Preferred role", "Flight groups they could judge"]
     rows = []
     for person in report.judges:
         j = person.judging
@@ -378,8 +338,8 @@ def _write_judges(writer, report, formats):
     widths = [24, 18, 34, 20, *([10] * len(days)), 12, 12, 12, 7, 9, 8, 9, 12, 12, 7, 9, 12, 12]
     centre = {col: formats["number"] for col in range(4, len(headers))}
     _table(sheet, 0, headers, rows, formats, widths, centre)
-    sheet.write(len(rows) + 2, 0, "Classes they could judge: classes, other than their own, where they are "
-                "qualified as CJP, DD or Execution.", formats["note"])
+    sheet.write(len(rows) + 2, 0, "Flight groups they could judge: classes and merged flights, other than "
+                "their own, where they are qualified as CJP, DD or Execution.", formats["note"])
     sheet.set_row(0, 30)
     sheet.freeze_panes(1, 1)
     sheet.autofilter(0, 0, len(rows), len(headers) - 1)
