@@ -53,6 +53,10 @@ LEVEL_BONUS = 0.04
 ELITE = 5
 ADVANCED = 4
 
+# How many of the best timetables for a day have their judges filled in, to
+# choose the one whose panels work best, when judging is taken into account.
+JUDGED_CANDIDATES = 25
+
 # Orders to try placing groups in. The first is strictly lowest level first.
 # The others shuffle levels within about two of each other, which keeps a
 # sensible order but can get round clashes between shared competitors. The
@@ -281,6 +285,20 @@ def place(groups, panels, day_sessions, stretch, settings, seed=None):
     return flights, unplaced
 
 
+def _best_fit(fits, day, groups, rate):
+    """The best of the timetables that fit: by judging if `rate` is given, then by plan_cost."""
+    fits = sorted(fits, key=lambda f: f[0])
+    if rate is None:
+        return fits[0]
+    rated = []
+    for cost, break_start, flights in fits[:JUDGED_CANDIDATES]:
+        candidate = DayPlan(day, groups, flights=flights, break_start=break_start)
+        _drop_unused_break(candidate)
+        rated.append((rate(candidate), cost, break_start, flights))
+    _, cost, break_start, flights = min(rated, key=lambda r: (r[0], r[1]))
+    return cost, break_start, flights
+
+
 def trampoline_counts(settings):
     """The numbers of trampolines to try, best first, from [venue] trampolines_to_use."""
     venue = settings.venue
@@ -321,8 +339,13 @@ def _trampolines(panels, count):
     return sorted(trampolines[:count], key=lambda p: p.number)
 
 
-def plan_day(day, groups, settings):
-    """The best plan for one day's groups, following the goal in [judging]."""
+def plan_day(day, groups, settings, rate=None):
+    """
+    The best plan for one day's groups, following the goal in [judging].
+
+    `rate`, if given, scores a DayPlan's judging (lower is better). The best
+    JUDGED_CANDIDATES timetables that fit are then compared on judging first.
+    """
     plan = DayPlan(day, groups)
     if not groups:
         return plan
@@ -354,7 +377,7 @@ def plan_day(day, groups, settings):
                             cost = plan_cost(flights, break_start, chosen, breaks, fewest)
                             fits.append((cost, break_start, flights))
                 if fits:
-                    _, break_start, flights = min(fits, key=lambda f: f[0])
+                    _, break_start, flights = _best_fit(fits, day, groups, rate)
                     plan.flights, plan.break_start, plan.stretch = flights, break_start, stretch
                     plan.trampolines_used = count if needs_trampolines else 0
                     plan.unused_trampolines = [p for p in panels if p.kind == TRAMPOLINE and p not in chosen]
@@ -451,11 +474,11 @@ def assign_days(groups, settings):
     return by_day
 
 
-def build_timetable(groups, settings=None):
-    """Plan every day of the competition."""
+def build_timetable(groups, settings=None, rate=None):
+    """Plan every day of the competition. `rate` scores a day's judging, as in plan_day."""
     settings = settings or Settings()
     by_day = assign_days(groups, settings)
-    timetable = Timetable(settings, [plan_day(day, by_day[day.name], settings) for day in settings.days])
+    timetable = Timetable(settings, [plan_day(day, by_day[day.name], settings, rate) for day in settings.days])
     for plan in timetable.days:
         for group in plan.unplaced:
             timetable.notes.append(("Didn't fit", f"{plan.day.name}: {group.name} could not be placed. "

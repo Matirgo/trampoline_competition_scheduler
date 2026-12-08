@@ -96,9 +96,17 @@ unlevelled_class_level = "Advanced"
 # the day as early as possible. Default "fewest_judges".
 goal = "fewest_judges"
 
-# Give every judge at least one panel off while panels are running, where
-# possible. The lunch break doesn't count. Default true.
+# Give every judge a break where possible: time off while panels are running,
+# not counting the lunch break or competing. Nobody needs one until they are
+# busy for 2 hours that day. A judge with pref_all_day = 1 in
+# data/judge_preferences.csv never does. Default true.
 judge_breaks = true
+# The shortest time off that counts as a break. Default 30.
+judge_break_minutes = 30
+
+# Judges assemble at their panel this many minutes before its first flight
+# competes. Default 5.
+judge_assembly_minutes = 5
 
 # Judge level needed for particular classes, by their exact ClassName in the
 # TrampOnline export. Use this when a class needs a different level from the

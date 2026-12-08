@@ -118,6 +118,10 @@ class JudgingSettings:
 
     # Give every judge at least one panel off while panels are running.
     judge_breaks: bool = True
+    # The shortest time off that counts as a judge's break.
+    judge_break_minutes: int = 30
+    # Judges assemble at their panel this long before its first flight competes.
+    judge_assembly_minutes: int = 5
 
     def judge_level_needed(self, class_name, class_level):
         """The judge level a class needs, given the level parsed from its name (or None)."""
@@ -296,7 +300,22 @@ def _judging(data):
         open_roles=open_roles,
         goal=goal,
         judge_breaks=_bool(data.get("judge_breaks", defaults.judge_breaks), "judging.judge_breaks"),
+        judge_break_minutes=_judge_break_minutes(data.get("judge_break_minutes", defaults.judge_break_minutes)),
+        judge_assembly_minutes=_assembly_minutes(data.get("judge_assembly_minutes",
+                                                          defaults.judge_assembly_minutes)),
     )
+
+
+def _assembly_minutes(value):
+    minutes = _whole_number(value, "judging.judge_assembly_minutes")
+    _five_minutes(minutes, "judging.judge_assembly_minutes")
+    return minutes
+
+
+def _judge_break_minutes(value):
+    minutes = _whole_number(value, "judging.judge_break_minutes", minimum=5)
+    _five_minutes(minutes, "judging.judge_break_minutes")
+    return minutes
 
 
 def _role_counts(data, where):

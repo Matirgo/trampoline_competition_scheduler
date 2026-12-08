@@ -15,12 +15,14 @@ import pandas as pd
 from .export import write_competitor_workbook
 from .flights import assign_flights
 from .flight_groups import build_flight_groups, flight_table
+from .judging import PREFERENCES_FILE, assign_judges, day_rater, judge_rows, load_preferences, panel_rows
 from .judging_report import build_judging_report, write_judging_report
 from .load import apply_competitor_types, duplicate_rows, read_csv, read_trampoline_export, write_csv
 from .organise import organise_by_discipline
 from .people import build_people, people_table
 from .settings import load_settings
 from .timetable import build_timetable, clock, timetable_rows
+from .workbook import write_competition_workbook
 
 logger = logging.getLogger(__name__)
 
@@ -39,6 +41,9 @@ OUTPUT_FILES = {
     "judging_report": "09_Judging_Report.xlsx",
     "flight_groups": "10_Flights.csv",
     "timetable": "11_Timetable.csv",
+    "judging_panels": "12_Judging_Panels.csv",
+    "judge_days": "13_Judges.csv",
+    "competition_workbook": "14_Competition_Workbook.xlsx",
 }
 
 
@@ -49,16 +54,20 @@ class PipelineResult:
     match_report: object
     judging_report: object = None
     timetable: object = None
+    judging: object = None
 
     def path(self, name):
         return self.output_dir / OUTPUT_FILES[name]
 
 
 def run(data_dir="data", output_dir=None,
-        competitors_file=COMPETITORS_EXPORT, judges_file=JUDGES_EXPORT, settings=None):
+        competitors_file=COMPETITORS_EXPORT, judges_file=JUDGES_EXPORT, settings=None,
+        preferences_file=None):
     """
     Run the whole pipeline. Outputs go to data_dir/created_files unless
     output_dir is given. `settings` defaults to config/competition.toml.
+    Organiser preferences are read from `preferences_file`, or from
+    data_dir/judge_preferences.csv if it exists.
     """
     settings = settings or load_settings()
     data_dir = Path(data_dir)
@@ -106,11 +115,9 @@ def run(data_dir="data", output_dir=None,
         logger.warning("%d class roles are short of qualified judges. See %s.",
                        len(judging_report.shortages), out["judging_report"].name)
 
-    # 10: every flight, with merged flights.
-    write_csv(pd.DataFrame(flight_table(groups)), out["flight_groups"])
-
-    # 11: the timetable.
-    timetable = build_timetable(groups, settings)
+    # 11: the timetable, chosen with its judging panels in mind.
+    preferences = load_preferences(preferences_file or data_dir / PREFERENCES_FILE)
+    timetable = build_timetable(groups, settings, rate=day_rater(people, settings, preferences))
     write_csv(pd.DataFrame(timetable_rows(timetable)), out["timetable"])
     for plan in timetable.days:
         if plan.flights:
@@ -120,5 +127,24 @@ def run(data_dir="data", output_dir=None,
     for issue, detail in timetable.notes:
         logger.warning("%s: %s", issue, detail)
 
+    # 12 and 13: the judging panels, and everyone judging each day. Competitors
+    # who judge later move to the front of their flight, so 10 is written after.
+    judging = assign_judges(timetable, people, preferences)
+    write_csv(pd.DataFrame(panel_rows(judging)), out["judging_panels"])
+    write_csv(pd.DataFrame(judge_rows(judging, timetable),
+                           columns=["Day", "Name", "Club", "Panels", "Roles", "Minutes Judging",
+                                    "Has a Break", "Competes"]), out["judge_days"])
+    for plan in timetable.days:
+        if plan.flights:
+            logger.info("%s: %d people judging (paid lunches).", plan.day.name, len(judging.judges_on(plan.day.name)))
+    for issue, detail in judging.notes:
+        logger.warning("%s: %s", issue, detail)
+
+    # 10: every flight, with merged flights, in competing order.
+    write_csv(pd.DataFrame(flight_table(groups)), out["flight_groups"])
+
+    # 14: the competition workbook: timetable, judges and competitors.
+    write_competition_workbook(out["competition_workbook"], timetable, judging)
+
     return PipelineResult(output_dir=output_dir, people=people, match_report=report,
-                          judging_report=judging_report, timetable=timetable)
+                          judging_report=judging_report, timetable=timetable, judging=judging)

@@ -7,8 +7,10 @@ The rules the scheduler follows, agreed on 8 December 2026. They build on the id
 - flight merging (`10_Flights.csv`)
 - the "do we have enough judges?" report (`09_Judging_Report.xlsx`)
 - a first timetable (`11_Timetable.csv`)
+- the judging panels (`12_Judging_Panels.csv`) and the judges each day (`13_Judges.csv`)
+- the competition workbook (`14_Competition_Workbook.xlsx`)
 
-Judge assignment and the competition workbook are still to do.
+Still to do: letting a competitor be in two places at once as a last resort, and running a class's flights across the break.
 
 ## The Competition Day
 - A competition runs for one day, two days (Saturday and Sunday), or three (Friday evening, Saturday and Sunday).
@@ -118,8 +120,37 @@ Judge assignment and the competition workbook are still to do.
   - Keep CJPs qualified first, then DDs, then Execution, then HD.
   - HD has no level in TrampOnline, and HD judges usually cope well at higher levels.
 
+### How judges are chosen
+- **When a judge is busy:** a judge is on a panel from 5 minutes before the group's first flight competes (`judge_assembly_minutes`, when judges assemble) to its last flight's end, including warm-ups between its flights. They are busy while their own flight warms up and competes.
+- **Order of filling:** roles are filled in order: every CJP, then every DD, Execution, HD, Desync, Time of Flight, Marshal, then scorekeepers. That's what keeps CJPs the most likely to be fully qualified, then DDs, and so on. Within a role, the group with the fewest possible judges goes first.
+- **Picking a judge for each place:**
+  - "prefer" goes first, and "avoid" only when needed
+  - with "fewest judges", someone already judging that day goes first; otherwise the least busy
+  - a judge whose own TrampOnline preferred role matches
+  - a judge not far above the level needed, saving the top judges for the top levels
+- **If nobody fits,** the scheduler tries, in order:
+  1. a qualified judge, even if that leaves them without a break
+  2. one level below, then two, and so on, for CJP, DD and Execution. For roles without a level, it tries someone who didn't sign up.
+  A place nobody can take is left empty and reported.
+- **What counts as a break:** at least 30 minutes off (`judge_break_minutes`) while panels are running, outside lunch. Competing isn't a break. Nobody needs one until they're busy for 2 hours or more that day.
+- **Judging shapes the timetable.** The timetables that fit the day are compared on how well their panels can be filled, and the best is kept:
+  - an empty place counts most
+  - then each level below the level needed (CJP most, then DD, then Execution)
+  - then a judge not signed up for their role, then a judge left without a break
+  - with "fewest judges", every person judging counts a little
+
+  In the sample, this took the day from 3 empty places and 10 judges below level to no empty places and 4 Execution judges one level below.
+- **Competing order:** competitors who judge later that day go to the front of their flight.
+
+### Organiser preferences
+- Organisers can give preferences in `data/judge_preferences.csv`, or another file with `--preferences`.
+- The file needs Name and Club columns, plus any `pref_` columns. The easiest way is to copy `07_People.csv`, fill in the `pref_` columns and save it under that name.
+- Each cell is 1 (prefer), 0 (avoid) or blank.
+- `pref_judge_dmt` and `pref_judge_tum` apply to any role on those panels.
+- `pref_all_day` = 1 means the judge is happy to judge all day with no break.
+
 ### Paid lunch
-Everyone on a panel gets the same paid lunch, however much they judged. The scheduler counts the people judging each day.
+Everyone on a panel gets the same paid lunch, however much they judged. `13_Judges.csv` has one row per judge per day, so the rows for a day are that day's paid lunches. The count is also shown when the scheduler runs.
 
 ## Outputs
 1. **"Do we have enough judges?" report** (`09_Judging_Report.xlsx`), a separate file written before scheduling:
@@ -127,10 +158,17 @@ Everyone on a panel gets the same paid lunch, however much they judged. The sche
    - **By Class:** for each class and role, the judges needed, qualified, and one level below.
    - **Judges:** what each judge can do.
    - **Checks:** anything to look at, such as unclear availability.
-2. **The competition workbook** (to do), with each sheet in this order:
-   1. **Timetable:**
-      - what is competing on each panel and when
-      - each flight's warm-up and competing time
-      - set-up, general warm-ups, the break and set-down
-   2. **Judges:** who is on which panel, in which role, and the judging count for each day.
-   3. **Competitors:** each competitor's level, flight and competing order.
+2. **The competition workbook** (`14_Competition_Workbook.xlsx`), with each sheet in this order:
+   1. **Timetable:** each day as a grid, with panels across and 5-minute rows down.
+      - Each flight's warm-up and competing time is a block on its panel, coloured by discipline, with its times, number of competitors and minutes each.
+      - Set-up, the general warm-up, the break, the warm-up after it and set-down run across every panel.
+      - A trampoline kept for free bouncing is shaded.
+      - Anything to check, such as a tight day, is listed at the top.
+   2. **Judges:**
+      - the paid-lunch count for each day
+      - "Things to check": how many places use a judge below the level needed, and that panels are kept qualified before keeping the number of judges down
+      - every panel with its judges, with flagged judges highlighted and empty places in red
+      - every judge's day, and whether they get a break
+   3. **Competitors:**
+      - every flight in running order, with its competitors in competing order
+      - every competitor A to Z, with their day, warm-up and competing times, panel and place in the order

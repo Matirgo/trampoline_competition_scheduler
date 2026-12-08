@@ -12,6 +12,8 @@ Every step below is run by `python -m trampoline_scheduler`, using the modules i
 | People and Match Report | 07, 08 | `people.py` |
 | Flight Groups and Judging Report | 09, 10 | `flight_groups.py`, `judging_report.py` |
 | Timetable | 11 | `timetable.py` |
+| Judging Panels | 12, 13 | `judging.py` |
+| Competition Workbook | 14 | `workbook.py` |
 
 ## Data Import
 The programme will first import an Excel (.xls) file from TrampOnline. In the code, this is named as: **"TrampOnline_Sample_Competitors_Not_Encoded.xls"**.
@@ -48,7 +50,7 @@ Anything that couldn't be matched cleanly is listed in **"08_Match_Report.csv"**
 - classes with no level, such as Disability, which are sorted into levels by hand.
 
 ## Flight Groups
-The people from **"07_People.csv"** are put into flight groups: a class with all of its flights, or small classes merged into one flight (see `docs/Scheduling_Rules.md`). Each flight group is judged by the same judges throughout. Every flight is listed in **"10_Flights.csv"**, with its entries and the judge level it needs.
+The people from **"07_People.csv"** are put into flight groups: a class with all of its flights, or small classes merged into one flight (see `docs/Scheduling_Rules.md`). Each flight group is judged by the same judges throughout. Every flight is listed in **"10_Flights.csv"**, with its entries in competing order and the judge level it needs. It is written last, because competitors who judge later that day move to the front of their flight.
 
 ## Judging Report
 The flight groups and the panels in `config/competition.toml` give **"09_Judging_Report.xlsx"**, which answers "do we have enough judges?" before any scheduling. It has four sheets:
@@ -59,3 +61,12 @@ The flight groups and the panels in `config/competition.toml` give **"09_Judging
 
 ## Timetable
 The flight groups are placed on the panels for each day, following `docs/Scheduling_Rules.md`, giving **"11_Timetable.csv"**. It has one row per activity: set-up, the general warm-up, each flight's warm-up and competing time, the break and the warm-up after it, and set-down. Anything that couldn't be placed is listed as *Not placed*.
+
+## Judging Panels
+Every place on every flight group's panel is filled (see `docs/Scheduling_Rules.md`), giving **"12_Judging_Panels.csv"**: one row per place, with the panel, the flight group, its times, the role and the judge. The *Note* column flags any judge below the level needed, not signed up for the role, or left without a break, and any place nobody could take. **"13_Judges.csv"** has one row per judge per day, with what they judge and whether they get a break. The rows for a day are that day's paid lunches. Organiser preferences come from `data/judge_preferences.csv` if it exists: a copy of **"07_People.csv"** with the *"pref_"* columns filled in works.
+
+## Competition Workbook
+Everything the organisers hand out goes in **"14_Competition_Workbook.xlsx"**, with three sheets in this order:
+- **Timetable:** each day as a grid of panels and 5-minute rows, with every flight's warm-up and competing time.
+- **Judges:** the paid-lunch count, things to check, every panel with its judges, and every judge's day.
+- **Competitors:** every flight in running order, then everyone A to Z.

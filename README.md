@@ -16,7 +16,7 @@ Run the whole pipeline on the sample data. The output files are written to `data
 python -m trampoline_scheduler
 ```
 
-Use `--data-dir`, `--competitors` and `--judges` to point it at another competition's TrampOnline exports, `--output-dir` to write somewhere else, `--settings` for another settings file, and `-v` for debug output. `trampoline_scheduler.ipynb` runs the same pipeline and shows the results.
+Use `--data-dir`, `--competitors` and `--judges` to point it at another competition's TrampOnline exports, `--output-dir` to write somewhere else, `--settings` for another settings file, `--preferences` for the organisers' judge preferences (default `data/judge_preferences.csv`, if it exists), and `-v` for debug output. `trampoline_scheduler.ipynb` runs the same pipeline and shows the results.
 
 ### Competition Settings
 Settings that change from year to year are in `config/competition.toml`. Each setting has a comment explaining it, and anything left out uses its default:
@@ -66,6 +66,8 @@ pytest
 | `trampoline_scheduler/eligibility.py` | Who could take a role on a panel. |
 | `trampoline_scheduler/judging_report.py` | The "do we have enough judges?" report. |
 | `trampoline_scheduler/timetable.py` | Places flight groups on panels and times for each day. |
+| `trampoline_scheduler/judging.py` | Fills every judging panel, and reads organiser preferences. |
+| `trampoline_scheduler/workbook.py` | Writes the competition workbook: Timetable, Judges and Competitors sheets. |
 | `trampoline_scheduler/pipeline.py` | Runs every step in order. |
 | `tests/` | Tests, including checks that the sample outputs don't change unexpectedly. |
 | `docs/Scheduling_Plan.md` | The original plan for building judging panels and the schedule. |
@@ -88,15 +90,20 @@ The current version of the programme is capable of doing the following operation
   - Blank `pref_` columns are added for the organisers to mark judge preferences.
 - Check whether a judge can take a given role on a given class (`JudgeProfile.can_judge`).
 - Build a timetable (`11_Timetable.csv`): every flight group on a panel and time, with set-up, warm-ups, the break and set-down, following `docs/Scheduling_Rules.md`.
+- Write the competition workbook (`14_Competition_Workbook.xlsx`), with three sheets:
+  - **Timetable:** a grid of every panel through the day.
+  - **Judges:** the paid-lunch count, anything to check, every panel and every judge's day.
+  - **Competitors:** the running order, and everyone A to Z.
+- Fill every judging panel (`12_Judging_Panels.csv`), following `docs/Scheduling_Rules.md`, and list everyone judging each day for the paid lunches (`13_Judges.csv`). Organiser preferences are read from `data/judge_preferences.csv`.
 - Report whether there are enough judges (`09_Judging_Report.xlsx`). For every class and role, it shows how many judges are qualified, how many are one level below, and any shortages. It also lists what each judge can do, and anything to check, such as judges not available on any competition day.
 
 ### Next Major Steps
 - **WIP - Matas:** Provide a full breakdown of what the programme can do, as well as future features to be implemented.
 - **WIP - Matas:** Judges are now matched to competitors and can be checked against a class, but they are not yet assigned to panels.
   - DMT (Levels 1-6) and TUM (Levels 1-4) classes use their level number on the TRI scale. TrampOnline gives judges no DMT or TUM level, so a DMT Level 3 class needs a judge whose TRI level for the role is Intervanced or higher. Any class's level can be changed in `config/competition.toml`.
-- **WIP - Matas:** Scheduling, following `docs/Scheduling_Rules.md`. The settings, flight merging, the judges report and a first timetable are done. Still to do:
-  - assigning judges to panels
-  - the competition workbook
+- **WIP - Matas:** Scheduling, following `docs/Scheduling_Rules.md`. The settings, flight merging, the judges report, the timetable, the judging panels and the competition workbook are done. Still to do:
+  - a competitor in two places at once, as a last resort
+  - running a class's flights across the break
 - **Not started - Anyone:** Include a required medal counter!
 
 #### Frontend and Backend

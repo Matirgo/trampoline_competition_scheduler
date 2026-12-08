@@ -13,7 +13,7 @@ from conftest import COMMITTED_OUTPUTS
 from trampoline_scheduler.pipeline import OUTPUT_FILES
 
 CSV_OUTPUTS = ["competitors", "judges", "typed", "organised", "flights", "people", "match_report",
-               "flight_groups", "timetable"]
+               "flight_groups", "timetable", "judging_panels", "judge_days"]
 
 
 @pytest.mark.parametrize("name", CSV_OUTPUTS)
@@ -34,7 +34,7 @@ def workbook_values(path):
     }
 
 
-@pytest.mark.parametrize("name", ["workbook", "judging_report"])
+@pytest.mark.parametrize("name", ["workbook", "judging_report", "competition_workbook"])
 def test_workbooks_match_the_committed_files(pipeline_result, name):
     produced = workbook_values(pipeline_result.path(name))
     committed = workbook_values(COMMITTED_OUTPUTS / OUTPUT_FILES[name])

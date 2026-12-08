@@ -35,10 +35,11 @@ LEVELLED_ROLES = {"execution", "difficulty", "chair"}
 TRAMPOLINE_ONLY_ROLES = {"hd", "time_of_flight"}
 
 # Organiser preference columns: blank = no preference, 0 = avoid, 1 = prefer.
+# pref_all_day = 1 means the judge is happy to judge all day with no break.
 PREFERENCE_COLUMNS = [
     "pref_recorder", "pref_marshal", "pref_judge_form", "pref_judge_difficulty",
     "pref_judge_synchro", "pref_judge_hd", "pref_judge_time", "pref_judge_chair",
-    "pref_judge_dmt", "pref_judge_tum",
+    "pref_judge_dmt", "pref_judge_tum", "pref_all_day",
 ]
 
 
