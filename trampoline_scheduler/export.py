@@ -4,7 +4,7 @@ import logging
 
 import pandas as pd
 
-from .flights import split_into_flights
+from .flights import split_with_settings
 
 logger = logging.getLogger(__name__)
 
@@ -31,7 +31,7 @@ def _display_text(value):
     return "" if pd.isna(value) else str(value)
 
 
-def format_discipline_sheet(df_subset, add_plus=False):
+def format_discipline_sheet(df_subset, add_plus=False, flight_settings=None):
     """
     Lay out one discipline as side-by-side blocks, one block per class.
 
@@ -59,7 +59,7 @@ def format_discipline_sheet(df_subset, add_plus=False):
         group.insert(0, "#", range(1, len(group) + 1))
         group = group[["#", "Name", "Club"]]
 
-        flights = split_into_flights(group)
+        flights = split_with_settings(group, flight_settings)
         group_sizes.append(sum(len(f) for f in flights))
 
         level_blank = pd.DataFrame([["", "", ""]], columns=group.columns)
@@ -88,11 +88,11 @@ def format_discipline_sheet(df_subset, add_plus=False):
     return final_df, level_titles, group_sizes
 
 
-def write_formatted(sheet_name, df_subset, writer, add_plus=False):
+def write_formatted(sheet_name, df_subset, writer, add_plus=False, flight_settings=None):
     """Write one discipline's sheet: title, class headings, and a boxed area per flight."""
     workbook = writer.book
 
-    formatted_df, levels, _group_sizes = format_discipline_sheet(df_subset, add_plus)
+    formatted_df, levels, _group_sizes = format_discipline_sheet(df_subset, add_plus, flight_settings)
     if formatted_df.empty:
         return
 
@@ -238,8 +238,9 @@ def write_formatted(sheet_name, df_subset, writer, add_plus=False):
     worksheet.set_column(0, 0, 1)  # Padding on the far left.
 
 
-def write_competitor_workbook(path, by_discipline):
+def write_competitor_workbook(path, by_discipline, flight_settings=None):
     """Write the TRA, DMT, TUM and SYN sheets. Disciplines with no competitors are skipped."""
     with pd.ExcelWriter(path, engine="xlsxwriter") as writer:
         for sheet_name, discipline, add_plus in SHEETS:
-            write_formatted(sheet_name, by_discipline[discipline], writer, add_plus=add_plus)
+            write_formatted(sheet_name, by_discipline[discipline], writer, add_plus=add_plus,
+                            flight_settings=flight_settings)

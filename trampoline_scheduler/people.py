@@ -18,12 +18,15 @@ from .settings import Settings
 
 # Judging roles a judge can be assigned to.
 ROLES = (
-    "recorder", "marshal", "execution", "difficulty", "chair",
-    "synchro", "hd", "time_of_flight",
+    "recorder", "manual_scorekeeper", "digital_scorekeeper", "marshal",
+    "execution", "difficulty", "chair", "synchro", "hd", "time_of_flight",
 )
 
 # Roles that run the same way in every discipline.
-ANY_DISCIPLINE_ROLES = {"recorder", "marshal"}
+ANY_DISCIPLINE_ROLES = {"recorder", "manual_scorekeeper", "digital_scorekeeper", "marshal"}
+
+# Day names a judge's availability can mention.
+DAY_NAMES = ("monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday")
 
 # Roles that have a level, judged on the shared level scale.
 LEVELLED_ROLES = {"execution", "difficulty", "chair"}
@@ -57,6 +60,14 @@ def split_synchro_names(name):
 
 def _optional_int(value):
     return None if pd.isna(value) else int(value)
+
+
+def _recorder_type(value, kind):
+    """Whether a recorder answer covers `kind` ("manual" or "computer")."""
+    if not yes_no(value):
+        return False
+    text = str(value).casefold()
+    return kind in text or "either" in text or not ("manual" in text or "computer" in text)
 
 
 def _optional_text(value):
@@ -104,6 +115,11 @@ class JudgeProfile:
     availability: str | None = None
     qualifications: dict = field(default_factory=dict)
     notes: str | None = None
+    # TrampOnline's recorder answer is "Yes - Manual", "Yes - Computer" or
+    # "Yes - Either". Manual scorekeepers keep the paper score sheet and
+    # digital scorekeepers the computer.
+    manual_scorekeeper: bool = False
+    digital_scorekeeper: bool = False
 
     @classmethod
     def from_row(cls, row):
@@ -126,7 +142,29 @@ class JudgeProfile:
                 if (q := _optional_text(row[f"qual_{d}"])) is not None
             },
             notes=_optional_text(row["judge_notes"]),
+            manual_scorekeeper=_recorder_type(row["recorder"], "manual"),
+            digital_scorekeeper=_recorder_type(row["recorder"], "computer"),
         )
+
+    def available_on(self, day):
+        """
+        Whether the judge said they're available on `day` ("Saturday").
+
+        "All weekend" and a blank answer count as every day. Otherwise the day
+        must be named, as in "Saturday only" or "Saturday and Sunday".
+        """
+        text = (self.availability or "").casefold()
+        if not text or "all" in text:
+            return True
+        if not any(name in text for name in DAY_NAMES):
+            return True  # An answer with no day in it is reported, not guessed at.
+        return day.strip().casefold() in text
+
+    @property
+    def availability_is_clear(self):
+        """False when the availability answer is blank or names no day, so it should be checked."""
+        text = (self.availability or "").casefold()
+        return bool(text) and ("all" in text or any(name in text for name in DAY_NAMES))
 
     def can_judge(self, role, discipline, level):
         """

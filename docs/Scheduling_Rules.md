@@ -1,0 +1,107 @@
+# Scheduling Rules
+
+The rules the scheduler follows, agreed on 8 December 2026. They build on the ideas in `Scheduling_Plan.md`. Every number below is a default that the organisers can change in `config/competition.toml`.
+
+**Status:** the settings and the "do we have enough judges?" report (`09_Judging_Report.xlsx`) are built. Flight merging, the timetable, judge assignment and the competition workbook are still to do.
+
+## The Competition Day
+- A competition runs for one day, two days (Saturday and Sunday), or three (Friday evening, Saturday and Sunday).
+- Each day has a start and end time. Nobody competes during:
+  - set-up at the start of the day (default 30 minutes)
+  - the general warm-up after set-up (default 30 minutes)
+  - the break (default 60 minutes, usually 30 or 60)
+  - the warm-up after the break (default 15 minutes)
+  - set-down at the end of the day (default 30 minutes)
+- There is one break a day, around the middle. The scheduler places it between 12:00 and 13:30 unless the organisers set a time.
+- Every time on the timetable is on a 5-minute mark (10:00, 10:05, 10:10 and so on). Clean times matter more than squeezing every minute.
+
+## Panels
+- There are usually 1 to 5 trampoline panels. DMT and tumbling each have their own panels, running alongside the trampolines, if the competition has them at all.
+- The organisers say which trampolines are Ultimates. These are the best trampolines, usually at one end of the hall. Any panel can take any level, but Elite-Pro and Elite go on an Ultimate first, then Advanced.
+
+## Flights
+- A class of up to 15 competitors is one flight. Larger classes are split into flights of at most 12, as even in size as possible.
+- Small flights can be merged, keeping to the flight cap of 12:
+  - genders can be mixed freely
+  - a flight can have at most two levels, and they must be next to each other
+  - a merged flight needs judges for its higher level
+- There are no qualifying rounds or finals. Each competitor competes twice (set and voluntary) in their flight's block.
+
+## Flight Timing
+- Each flight has its own warm-up straight before it competes, on its own trampoline (default 15 minutes, usually 10 to 20). That trampoline is not free for anything else at the time.
+- Competing time is about 2 minutes per competitor, covering both routines, rounded up to the next 5 minutes.
+- When there are plenty of panels, flights get more time. In one past competition, 12 competitors had a 10-minute warm-up and 30 to 50 minutes to compete. When panels are tight, they get less.
+- A flight takes at most an hour, warm-up included.
+- Fitting everything into the day comes first. Anything that can't fit is reported.
+
+## Timetable Rules
+**Must**
+- Everything fits in the day.
+- Nobody competes in two places at once, including both synchro partners.
+
+**Should, where possible**
+- Elite-Pro and Elite on an Ultimate, then Advanced.
+- Levels in a sensible order, lowest first.
+- Someone who competes and then judges goes first in their flight, so they're free sooner.
+
+**Last resort, flagged when used:** a competitor in two places that overlap, such as flight 1 of one class and flight 3 of another, starting at the same time. They compete first in one flight and last in the other, so their own routines don't overlap. They should also be free for both warm-ups. If they can't be, that is flagged too.
+
+### Days
+- The scheduler chooses each class's day, unless the organisers fix a class to a day.
+- Lower levels go earlier and higher levels later.
+- **Two-day competitions:** individual trampoline on the first day, synchro usually on the second.
+- **Three-day competitions:** Elite and Elite-Pro on the second day, and possibly Advanced. Intermediate Women is often the largest class, so it often goes on the second day too, where there's room.
+
+## Judging Panels
+
+### Panel make-up
+| | CJP | DD | Execution | HD | Time of Flight | Desync | Marshal | Manual Scorekeeper | Digital Scorekeeper |
+|---|---|---|---|---|---|---|---|---|---|
+| **Trampoline (TRI)** | 1 | 1 (2 allowed) | 4 (up to 6) | 2 | 0 (optional) | | 1 | 1 | 1 |
+| **Synchro (TRS)** | 1 | exactly 2 | 4 (up to 6) | 2 | 0 (optional) | 3 (2 to 4) | 1 | 1 | 1 |
+| **DMT** | 1 | 1 (2 allowed) | 4 (up to 6) | none | none | | 1 | 1 | 1 |
+| **Tumbling (TUM)** | 1 | 1 (2 allowed) | 4 (up to 6) | none | none | | 1 | 1 | 1 |
+
+- Any level's panel can be changed. For example, some competitions like two DD judges at Elite.
+- More than 4 Execution judges is rare, so it is only used when the organisers ask for it.
+- Time of Flight is rare but available as an option.
+- **Open roles:** anyone can be Time of Flight, Marshal or Scorekeeper. The organisers choose, for each role, whether to use everyone in the judge file or only those who signed up. Time of Flight defaults to everyone, because TrampOnline rarely has those sign-ups.
+- **Scorekeepers:** both are recorders, two per panel. TrampOnline's recorder answer is "Manual", "Computer" or "Either". Manual scorekeepers are drawn from Manual and Either, digital ones from Computer and Either.
+
+### Who can judge what
+**Must**
+- A class keeps the same judges for every one of its flights. A trampoline can have different judges across the day.
+- A judge holds one role on a panel for all its flights. They can take a different role on a different panel later.
+- No one judges their own class, e.g. someone in Novice Men can't judge Novice Men. They can judge any other class that isn't running while they compete.
+- Nobody judges two panels at once, or judges while they compete or warm up.
+- Judges must be available that day, from their TrampOnline availability.
+
+**Allowed:** judging your own club's competitors, and judging straight after competing.
+
+### Choosing judges
+- Judges the organisers marked "prefer" (`pref_` value 1) go in first.
+- Gaps are filled with the judges who have the most availability.
+- Judges marked "avoid" (`pref_` value 0) are only used when needed.
+- Expect judge numbers to be low, so judges are reused many times.
+- The organisers choose the goal: use the fewest judges each day (default), or finish as early as possible.
+- Where possible, every judge gets at least one panel off while panels are running. The lunch break doesn't count. A judge can opt to judge all day.
+- **Last resort, flagged when used:** if there truly aren't enough qualified judges, use underqualified ones as little as possible, starting one level below the level needed.
+  - Keep CJPs qualified first, then DDs, then Execution, then HD.
+  - HD has no level in TrampOnline, and HD judges usually cope well at higher levels.
+
+### Paid lunch
+Everyone on a panel gets the same paid lunch, however much they judged. The scheduler counts the people judging each day.
+
+## Outputs
+1. **"Do we have enough judges?" report** (`09_Judging_Report.xlsx`), a separate file written before scheduling:
+   - **Summary:** headline counts and any shortages.
+   - **By Class:** for each class and role, the judges needed, qualified, and one level below.
+   - **Judges:** what each judge can do.
+   - **Checks:** anything to look at, such as unclear availability.
+2. **The competition workbook** (to do), with each sheet in this order:
+   1. **Timetable:**
+      - what is competing on each panel and when
+      - each flight's warm-up and competing time
+      - set-up, general warm-ups, the break and set-down
+   2. **Judges:** who is on which panel, in which role, and the judging count for each day.
+   3. **Competitors:** each competitor's level, flight and competing order.

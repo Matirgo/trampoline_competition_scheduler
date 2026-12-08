@@ -3,8 +3,12 @@ Competition settings that change from year to year, read from a TOML file.
 
 The default file is config/competition.toml. Pass another file with
 `python -m trampoline_scheduler --settings path/to/file.toml`.
+
+Anything left out of the file uses the defaults below, which follow the rules
+in docs/Scheduling_Rules.md.
 """
 
+import re
 import tomllib
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -13,10 +17,84 @@ from .levels import TRI_LEVELS, parse_level_setting
 
 DEFAULT_SETTINGS_FILE = Path(__file__).resolve().parent.parent / "config" / "competition.toml"
 
+DISCIPLINES = ("TRI", "DMT", "TUM", "TRS")
+
+# Panel roles as written in the settings file, in the order they are shown,
+# with their display names. JudgeProfile uses the same names, except that
+# "cjp" is its "chair", "dd" its "difficulty" and "desync" its "synchro".
+PANEL_ROLES = {
+    "cjp": "CJP",
+    "dd": "DD",
+    "execution": "Execution",
+    "hd": "HD",
+    "time_of_flight": "Time of Flight",
+    "desync": "Desync",
+    "marshal": "Marshal",
+    "manual_scorekeeper": "Manual Scorekeeper",
+    "digital_scorekeeper": "Digital Scorekeeper",
+}
+
+# The JudgeProfile role each panel role is checked against.
+PROFILE_ROLES = {
+    "cjp": "chair",
+    "dd": "difficulty",
+    "execution": "execution",
+    "hd": "hd",
+    "time_of_flight": "time_of_flight",
+    "desync": "synchro",
+    "marshal": "marshal",
+    "manual_scorekeeper": "manual_scorekeeper",
+    "digital_scorekeeper": "digital_scorekeeper",
+}
+
+_TRAMPOLINE_PANEL = {
+    "cjp": 1, "dd": 1, "execution": 4, "hd": 2, "time_of_flight": 0, "desync": 0,
+    "marshal": 1, "manual_scorekeeper": 1, "digital_scorekeeper": 1,
+}
+_DMT_TUM_PANEL = {**_TRAMPOLINE_PANEL, "hd": 0}
+
+DEFAULT_PANELS = {
+    "TRI": dict(_TRAMPOLINE_PANEL),
+    "TRS": {**_TRAMPOLINE_PANEL, "dd": 2, "desync": 3},
+    "DMT": dict(_DMT_TUM_PANEL),
+    "TUM": dict(_DMT_TUM_PANEL),
+}
+
+# The fewest and most of a role a panel may have, where the rules set one.
+# Anything not listed must be 0 or more.
+ROLE_LIMITS = {
+    "TRI": {"cjp": (1, 1), "dd": (1, 2), "execution": (1, 6), "desync": (0, 0)},
+    "TRS": {"cjp": (1, 1), "dd": (2, 2), "execution": (1, 6), "desync": (2, 4)},
+    "DMT": {"cjp": (1, 1), "dd": (1, 2), "execution": (1, 6), "hd": (0, 0),
+            "time_of_flight": (0, 0), "desync": (0, 0)},
+    "TUM": {"cjp": (1, 1), "dd": (1, 2), "execution": (1, 6), "hd": (0, 0),
+            "time_of_flight": (0, 0), "desync": (0, 0)},
+}
+
+# Roles anyone can do. The organisers choose whether to use everyone in the
+# judge file, or only those who signed up for the role.
+OPEN_ROLES = ("time_of_flight", "marshal", "manual_scorekeeper", "digital_scorekeeper")
+ANYONE = "anyone"
+SIGNED_UP = "signed_up"
+DEFAULT_OPEN_ROLES = {
+    "time_of_flight": ANYONE,  # TrampOnline rarely has time of flight sign-ups.
+    "marshal": SIGNED_UP,
+    "manual_scorekeeper": SIGNED_UP,
+    "digital_scorekeeper": SIGNED_UP,
+}
+
+FEWEST_JUDGES = "fewest_judges"
+FINISH_EARLIEST = "finish_earliest"
+GOALS = (FEWEST_JUDGES, FINISH_EARLIEST)
+
+
+class SettingsError(ValueError):
+    """A value in the settings file that can't be used."""
+
 
 @dataclass(frozen=True)
 class JudgingSettings:
-    """Which judge level each class needs."""
+    """Which judges each class needs, and how judges are chosen."""
 
     # Judge level needed for a class with no level of its own, such as Disability.
     unlevelled_class_level: int = TRI_LEVELS["Advanced"]
@@ -25,6 +103,22 @@ class JudgingSettings:
     # the level worked out from the class name.
     class_levels: dict = field(default_factory=dict)
 
+    # How many of each role a panel needs, by discipline.
+    panels: dict = field(default_factory=lambda: {d: dict(p) for d, p in DEFAULT_PANELS.items()})
+
+    # Changes to a discipline's panel for particular class levels:
+    # {discipline: {level: {role: count}}}.
+    level_panels: dict = field(default_factory=dict)
+
+    # For each open role, ANYONE or SIGNED_UP.
+    open_roles: dict = field(default_factory=lambda: dict(DEFAULT_OPEN_ROLES))
+
+    # FEWEST_JUDGES or FINISH_EARLIEST.
+    goal: str = FEWEST_JUDGES
+
+    # Give every judge at least one panel off while panels are running.
+    judge_breaks: bool = True
+
     def judge_level_needed(self, class_name, class_level):
         """The judge level a class needs, given the level parsed from its name (or None)."""
         override = self.class_levels.get(str(class_name).strip())
@@ -32,10 +126,83 @@ class JudgingSettings:
             return override
         return class_level if class_level is not None else self.unlevelled_class_level
 
+    def panel_for(self, discipline, class_level):
+        """How many of each role a class's panel needs: {role: count}."""
+        panel = dict(self.panels[discipline])
+        if class_level is not None:
+            panel.update(self.level_panels.get(discipline, {}).get(class_level, {}))
+        return panel
+
+
+@dataclass(frozen=True)
+class FlightSettings:
+    """How classes are split into flights, and how long a flight takes."""
+
+    # A class of up to this many competitors stays as one flight.
+    single_flight_limit: int = 15
+    # Larger classes are split into flights of at most this many competitors.
+    max_flight_size: int = 12
+    # Merge small flights (up to max_flight_size, at most two adjacent levels).
+    merge_small_flights: bool = True
+    # Competing time per competitor, covering both routines. A ballpark: the
+    # scheduler stretches it when there is time to spare.
+    minutes_per_competitor: int = 2
+    # Warm-up for each flight, straight before it competes.
+    warmup_minutes: int = 15
+    # Longest a flight may take, warm-up included.
+    max_flight_minutes: int = 60
+
+
+@dataclass(frozen=True)
+class TimingSettings:
+    """The parts of each day when nobody competes."""
+
+    setup_minutes: int = 30
+    general_warmup_minutes: int = 30
+    break_minutes: int = 60
+    after_break_warmup_minutes: int = 15
+    setdown_minutes: int = 30
+    # When the scheduler places the break, it starts between these times.
+    break_earliest: str = "12:00"
+    break_latest: str = "13:30"
+
+
+@dataclass(frozen=True)
+class DaySettings:
+    """One day of the competition."""
+
+    # A day name, matched against the judges' availability ("Saturday only").
+    name: str = "Saturday"
+    start: str = "09:00"
+    end: str = "18:00"
+    # Fixed break start, or None to let the scheduler place it.
+    break_start: str | None = None
+    # ClassNames that must run on this day.
+    classes: tuple = ()
+
+
+@dataclass(frozen=True)
+class VenueSettings:
+    """The panels at the venue."""
+
+    trampolines: int = 2
+    # Trampoline numbers that are Ultimates. They take the highest levels.
+    ultimates: tuple = (1,)
+    dmt_panels: int = 0
+    tumbling_panels: int = 0
+
 
 @dataclass(frozen=True)
 class Settings:
     judging: JudgingSettings = field(default_factory=JudgingSettings)
+    flights: FlightSettings = field(default_factory=FlightSettings)
+    timings: TimingSettings = field(default_factory=TimingSettings)
+    days: tuple = (DaySettings(),)
+    venue: VenueSettings = field(default_factory=VenueSettings)
+
+    @property
+    def day_names(self):
+        return [day.name for day in self.days]
 
 
 def load_settings(path=None):
@@ -44,6 +211,7 @@ def load_settings(path=None):
 
     With no path, config/competition.toml is used if it exists, otherwise
     the defaults. Levels can be written as names ("Advanced") or numbers (4).
+    Raises SettingsError for a value that can't be used.
     """
     if path is None:
         if not DEFAULT_SETTINGS_FILE.exists():
@@ -53,13 +221,212 @@ def load_settings(path=None):
     with open(path, "rb") as file:
         data = tomllib.load(file)
 
-    judging = data.get("judging", {})
+    settings = Settings(
+        judging=_judging(data.get("judging", {})),
+        flights=_flights(data.get("flights", {})),
+        timings=_timings(data.get("timings", {})),
+        days=_days(data.get("days")),
+        venue=_venue(data.get("venue", {})),
+    )
+    _check_days_fit(settings)
+    return settings
+
+
+def _judging(data):
     defaults = JudgingSettings()
-    return Settings(judging=JudgingSettings(
+
+    panels = {d: dict(p) for d, p in defaults.panels.items()}
+    level_panels = {}
+    for discipline, panel_data in data.get("panels", {}).items():
+        if discipline not in DISCIPLINES:
+            raise SettingsError(f"Unknown discipline [judging.panels.{discipline}]. Use one of: "
+                                f"{', '.join(DISCIPLINES)}")
+        panel_data = dict(panel_data)
+        levels = panel_data.pop("levels", {})
+        panels[discipline].update(_role_counts(panel_data, f"judging.panels.{discipline}"))
+        level_panels[discipline] = {
+            _panel_level(discipline, level): _role_counts(counts, f"judging.panels.{discipline}.levels.{level}")
+            for level, counts in levels.items()
+        }
+
+    for discipline, panel in panels.items():
+        _check_panel(discipline, panel, f"judging.panels.{discipline}")
+        for level, changes in level_panels.get(discipline, {}).items():
+            _check_panel(discipline, {**panel, **changes}, f"judging.panels.{discipline}.levels.{level}")
+
+    open_roles = dict(defaults.open_roles)
+    for role, value in data.get("open_roles", {}).items():
+        if role not in OPEN_ROLES:
+            raise SettingsError(f"[judging.open_roles] {role}: only {', '.join(OPEN_ROLES)} can be open")
+        if value not in (ANYONE, SIGNED_UP):
+            raise SettingsError(f"[judging.open_roles] {role} must be \"{ANYONE}\" or \"{SIGNED_UP}\", not {value!r}")
+        open_roles[role] = value
+
+    goal = data.get("goal", defaults.goal)
+    if goal not in GOALS:
+        raise SettingsError(f"[judging] goal must be one of {', '.join(GOALS)}, not {goal!r}")
+
+    return JudgingSettings(
         unlevelled_class_level=parse_level_setting(
-            judging.get("unlevelled_class_level", defaults.unlevelled_class_level)),
+            data.get("unlevelled_class_level", defaults.unlevelled_class_level)),
         class_levels={
             name.strip(): parse_level_setting(level)
-            for name, level in judging.get("class_levels", {}).items()
+            for name, level in data.get("class_levels", {}).items()
         },
-    ))
+        panels=panels,
+        level_panels=level_panels,
+        open_roles=open_roles,
+        goal=goal,
+        judge_breaks=_bool(data.get("judge_breaks", defaults.judge_breaks), "judging.judge_breaks"),
+    )
+
+
+def _role_counts(data, where):
+    counts = {}
+    for role, count in data.items():
+        if role not in PANEL_ROLES:
+            raise SettingsError(f"[{where}] unknown role {role!r}. Use: {', '.join(PANEL_ROLES)}")
+        counts[role] = _whole_number(count, f"{where}.{role}")
+    return counts
+
+
+def _panel_level(discipline, level):
+    """A level key under [judging.panels.X.levels]: "Elite", 5, or "Level 3"."""
+    match = re.fullmatch(r"\s*Level\s+(\d+)\s*", str(level))
+    if match:
+        return int(match.group(1))
+    if str(level).strip().isdigit():
+        return int(level)
+    try:
+        return parse_level_setting(level)
+    except ValueError as error:
+        raise SettingsError(f"[judging.panels.{discipline}.levels] {error}") from None
+
+
+def _check_panel(discipline, panel, where):
+    for role, (low, high) in ROLE_LIMITS[discipline].items():
+        count = panel.get(role, 0)
+        if not low <= count <= high:
+            allowed = str(low) if low == high else f"from {low} to {high}"
+            raise SettingsError(f"[{where}] {role} must be {allowed} for {discipline}, not {count}")
+
+
+def _flights(data):
+    defaults = FlightSettings()
+    values = {
+        name: _whole_number(data.get(name, getattr(defaults, name)), f"flights.{name}", minimum=1)
+        for name in ("single_flight_limit", "max_flight_size", "minutes_per_competitor",
+                     "warmup_minutes", "max_flight_minutes")
+    }
+    for name in ("warmup_minutes", "max_flight_minutes"):
+        _five_minutes(values[name], f"flights.{name}")
+    if values["single_flight_limit"] < values["max_flight_size"]:
+        raise SettingsError("[flights] single_flight_limit can't be smaller than max_flight_size")
+    merge = _bool(data.get("merge_small_flights", defaults.merge_small_flights), "flights.merge_small_flights")
+    return FlightSettings(merge_small_flights=merge, **values)
+
+
+def _timings(data):
+    defaults = TimingSettings()
+    values = {}
+    for name in ("setup_minutes", "general_warmup_minutes", "break_minutes",
+                 "after_break_warmup_minutes", "setdown_minutes"):
+        values[name] = _whole_number(data.get(name, getattr(defaults, name)), f"timings.{name}")
+        _five_minutes(values[name], f"timings.{name}")
+    for name in ("break_earliest", "break_latest"):
+        values[name] = _clock(data.get(name, getattr(defaults, name)), f"timings.{name}")
+    if minutes_of(values["break_earliest"]) > minutes_of(values["break_latest"]):
+        raise SettingsError("[timings] break_earliest must be before break_latest")
+    return TimingSettings(**values)
+
+
+def _days(data):
+    if data is None:
+        return (DaySettings(),)
+    if not data:
+        raise SettingsError("[[days]] needs at least one day")
+    days = []
+    for number, day in enumerate(data, start=1):
+        where = f"days ({number})"
+        if "name" not in day:
+            raise SettingsError(f"[[days]] day {number} needs a name, such as \"Saturday\"")
+        start = _clock(day.get("start", DaySettings.start), f"{where}.start")
+        end = _clock(day.get("end", DaySettings.end), f"{where}.end")
+        if minutes_of(start) >= minutes_of(end):
+            raise SettingsError(f"[[days]] {day['name']}: start must be before end")
+        break_start = day.get("break_start")
+        days.append(DaySettings(
+            name=str(day["name"]).strip(),
+            start=start,
+            end=end,
+            break_start=None if break_start in (None, "") else _clock(break_start, f"{where}.break_start"),
+            classes=tuple(str(c).strip() for c in day.get("classes", [])),
+        ))
+    names = [day.name.casefold() for day in days]
+    if len(set(names)) != len(names):
+        raise SettingsError("[[days]] each day needs a different name")
+    return tuple(days)
+
+
+def _venue(data):
+    defaults = VenueSettings()
+    trampolines = _whole_number(data.get("trampolines", defaults.trampolines), "venue.trampolines")
+    ultimates = tuple(_whole_number(n, "venue.ultimates", minimum=1)
+                      for n in data.get("ultimates", defaults.ultimates))
+    if any(n > trampolines for n in ultimates):
+        raise SettingsError(f"[venue] ultimates must be trampoline numbers from 1 to {trampolines}")
+    return VenueSettings(
+        trampolines=trampolines,
+        ultimates=tuple(sorted(set(ultimates))),
+        dmt_panels=_whole_number(data.get("dmt_panels", defaults.dmt_panels), "venue.dmt_panels"),
+        tumbling_panels=_whole_number(data.get("tumbling_panels", defaults.tumbling_panels),
+                                      "venue.tumbling_panels"),
+    )
+
+
+def _check_days_fit(settings):
+    """Each day must have room for set-up, warm-up, the break and set-down."""
+    t = settings.timings
+    fixed = (t.setup_minutes + t.general_warmup_minutes + t.break_minutes
+             + t.after_break_warmup_minutes + t.setdown_minutes)
+    for day in settings.days:
+        length = minutes_of(day.end) - minutes_of(day.start)
+        if length <= fixed:
+            raise SettingsError(
+                f"{day.name} is {length} minutes long, but set-up, warm-ups, the break and "
+                f"set-down take {fixed} minutes, which leaves no time to compete")
+
+
+def minutes_of(clock):
+    """Minutes after midnight for an "HH:MM" time."""
+    hours, minutes = clock.split(":")
+    return int(hours) * 60 + int(minutes)
+
+
+def _clock(value, where):
+    """An "HH:MM" time on a 5-minute mark."""
+    text = str(value).strip()
+    match = re.fullmatch(r"(\d{1,2}):(\d{2})", text)
+    if not match or int(match.group(1)) > 23 or int(match.group(2)) > 59:
+        raise SettingsError(f"[{where}] must be a time such as \"09:30\", not {value!r}")
+    clock = f"{int(match.group(1)):02d}:{match.group(2)}"
+    if minutes_of(clock) % 5:
+        raise SettingsError(f"[{where}] must be on a 5-minute mark, such as 09:30 or 09:35, not {value!r}")
+    return clock
+
+
+def _whole_number(value, where, minimum=0):
+    if isinstance(value, bool) or not isinstance(value, int) or value < minimum:
+        raise SettingsError(f"[{where}] must be a whole number of at least {minimum}, not {value!r}")
+    return value
+
+
+def _five_minutes(value, where):
+    if value % 5:
+        raise SettingsError(f"[{where}] must be a multiple of 5 minutes, not {value}")
+
+
+def _bool(value, where):
+    if not isinstance(value, bool):
+        raise SettingsError(f"[{where}] must be true or false, not {value!r}")
+    return value

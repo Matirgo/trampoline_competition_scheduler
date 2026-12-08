@@ -1,14 +1,87 @@
 # Competition settings. Edit these for each competition.
 #
+# Anything left out uses the default shown in its comment. The rules behind
+# these settings are in docs/Scheduling_Rules.md.
+#
 # Levels can be written as a name or a number:
-#   1 Novice, 2 Intermediate, 3 Intervanced, 4 Advanced, 5 Elite, 6 Elite-Pro
+# 1 Novice, 2 Intermediate, 3 Intervanced, 4 Advanced, 5 Elite, 6 Elite-Pro
 # A judge can judge a class when their level for the role is at least the
 # level the class needs.
+#
+# Times are written as "HH:MM" and, like every length of time here, must be on
+# a 5-minute mark.
 
+# ---------------------------------------------------------------------------
+# Days
+# ---------------------------------------------------------------------------
+# One [[days]] block per day of the competition, in order. The name is matched
+# against the judges' availability in TrampOnline ("Saturday only"), so use the
+# day's name.
+#   start, end:   when the venue is in use, including set-up and set-down.
+#   break_start:  leave out to let the scheduler place the break between
+#                 break_earliest and break_latest (see [timings]).
+#   classes:      ClassNames that must run on this day. Leave out to let the
+#                 scheduler decide.
+[[days]]
+name = "Saturday"
+start = "09:00"
+end = "18:00"
+# break_start = "13:00"
+# classes = ["Elite Men", "Elite Women"]
+
+# A second day, for example:
+# [[days]]
+# name = "Sunday"
+# start = "09:00"
+# end = "17:00"
+
+# ---------------------------------------------------------------------------
+# Times with no competing
+# ---------------------------------------------------------------------------
+[timings]
+setup_minutes = 30                # Default 30.
+general_warmup_minutes = 30       # Everyone warms up at the start of the day. Default 30.
+break_minutes = 60                # Usually 30 or 60. Default 60.
+after_break_warmup_minutes = 15   # Set to 0 for no warm-up after the break. Default 15.
+setdown_minutes = 30              # Default 30.
+break_earliest = "12:00"          # The break starts between these two times,
+break_latest = "13:30"            # unless a day sets break_start.
+
+# ---------------------------------------------------------------------------
+# Venue
+# ---------------------------------------------------------------------------
+[venue]
+trampolines = 3        # Usually 1 to 5.
+ultimates = [1]        # Trampoline numbers that are Ultimates. They take Elite-Pro and Elite first, then Advanced.
+dmt_panels = 1         # 0 if there is no DMT.
+tumbling_panels = 1    # 0 if there is no tumbling.
+
+# ---------------------------------------------------------------------------
+# Flights
+# ---------------------------------------------------------------------------
+[flights]
+single_flight_limit = 15     # A class of up to this many stays as one flight. Default 15.
+max_flight_size = 12         # Larger classes are split into flights of at most this many. Default 12.
+merge_small_flights = true   # Merge small flights of up to max_flight_size, at most two adjacent levels. Default true.
+minutes_per_competitor = 2   # Competing time for both routines. A ballpark: stretched when there is time. Default 2.
+warmup_minutes = 15          # Warm-up for each flight, straight before it competes. Usually 10 to 20. Default 15.
+max_flight_minutes = 60      # Longest a flight may take, warm-up included. Default 60.
+
+# ---------------------------------------------------------------------------
+# Judging
+# ---------------------------------------------------------------------------
 [judging]
 # Judge level needed for classes with no level of their own, such as
 # "Disability (any category)".
 unlevelled_class_level = "Advanced"
+
+# "fewest_judges" uses as few judges as possible. "finish_earliest" finishes
+# the day as early as possible. Default "fewest_judges".
+goal = "fewest_judges"
+
+# Give every judge at least one panel off while panels are running, where
+# possible. The lunch break doesn't count. Default true.
+judge_breaks = true
 
 # Judge level needed for particular classes, by their exact ClassName in the
 # TrampOnline export. Use this when a class needs a different level from the
@@ -16,3 +89,58 @@ unlevelled_class_level = "Advanced"
 [judging.class_levels]
 # "Disability (any category)" = "Intermediate"
 # "Tumbling Level 4" = "Elite-Pro"
+
+# Who can fill the roles that anyone can do: "anyone" in the judge file, or
+# only those who "signed_up" for the role in TrampOnline.
+[judging.open_roles]
+time_of_flight = "anyone"           # TrampOnline rarely has these sign-ups. Default "anyone".
+marshal = "signed_up"               # Default "signed_up".
+manual_scorekeeper = "signed_up"    # Recorders who chose Manual or Either. Default "signed_up".
+digital_scorekeeper = "signed_up"   # Recorders who chose Computer or Either. Default "signed_up".
+
+# How many of each role a panel needs. The defaults are shown. Change a level's
+# panel with a [judging.panels.<discipline>.levels.<level>] block, where the
+# level is a name ("Elite") or, for DMT, tumbling and synchro, "Level 3".
+#
+# Limits: 1 CJP; 1 or 2 DD (exactly 2 for synchro); 1 to 6 Execution; 2 to 4
+# Desync for synchro only; no HD or Time of Flight on DMT or tumbling.
+[judging.panels.TRI]
+cjp = 1
+dd = 1
+execution = 4
+hd = 2
+time_of_flight = 0
+marshal = 1
+manual_scorekeeper = 1
+digital_scorekeeper = 1
+
+# Some competitions like two DD judges at Elite:
+# [judging.panels.TRI.levels.Elite]
+# dd = 2
+
+[judging.panels.TRS]
+cjp = 1
+dd = 2
+execution = 4
+hd = 2
+time_of_flight = 0
+desync = 3
+marshal = 1
+manual_scorekeeper = 1
+digital_scorekeeper = 1
+
+[judging.panels.DMT]
+cjp = 1
+dd = 1
+execution = 4
+marshal = 1
+manual_scorekeeper = 1
+digital_scorekeeper = 1
+
+[judging.panels.TUM]
+cjp = 1
+dd = 1
+execution = 4
+marshal = 1
+manual_scorekeeper = 1
+digital_scorekeeper = 1

@@ -14,6 +14,7 @@ import pandas as pd
 
 from .export import write_competitor_workbook
 from .flights import assign_flights
+from .judging_report import build_judging_report, write_judging_report
 from .load import apply_competitor_types, duplicate_rows, read_csv, read_trampoline_export, write_csv
 from .organise import organise_by_discipline
 from .people import build_people, people_table
@@ -33,6 +34,7 @@ OUTPUT_FILES = {
     "flights": "06_Organised_Sample_TrampOnline_Data_with_Flights.csv",
     "people": "07_People.csv",
     "match_report": "08_Match_Report.csv",
+    "judging_report": "09_Judging_Report.xlsx",
 }
 
 
@@ -41,6 +43,7 @@ class PipelineResult:
     output_dir: Path
     people: dict
     match_report: object
+    judging_report: object = None
 
     def path(self, name):
         return self.output_dir / OUTPUT_FILES[name]
@@ -75,10 +78,10 @@ def run(data_dir="data", output_dir=None,
     write_csv(organised, out["organised"])
 
     # 05: the formatted competitor list.
-    write_competitor_workbook(out["workbook"], by_discipline)
+    write_competitor_workbook(out["workbook"], by_discipline, settings.flights)
 
     # 06: every competitor's flight number.
-    with_flights = assign_flights(read_csv(out["organised"]), by_discipline)
+    with_flights = assign_flights(read_csv(out["organised"]), by_discipline, settings.flights)
     write_csv(with_flights, out["flights"])
 
     # 07 and 08: one row per person, and anything that couldn't be matched.
@@ -89,4 +92,12 @@ def run(data_dir="data", output_dir=None,
     if not report.is_clean:
         logger.warning("%d records need checking. See %s.", len(report.rows()), out["match_report"].name)
 
-    return PipelineResult(output_dir=output_dir, people=people, match_report=report)
+    # 09: do we have enough judges?
+    judging_report = build_judging_report(people, settings)
+    write_judging_report(out["judging_report"], judging_report)
+    if judging_report.shortages:
+        logger.warning("%d class roles are short of qualified judges. See %s.",
+                       len(judging_report.shortages), out["judging_report"].name)
+
+    return PipelineResult(output_dir=output_dir, people=people, match_report=report,
+                          judging_report=judging_report)

@@ -19,9 +19,20 @@ python -m trampoline_scheduler
 Use `--data-dir`, `--competitors` and `--judges` to point it at another competition's TrampOnline exports, `--output-dir` to write somewhere else, `--settings` for another settings file, and `-v` for debug output. `trampoline_scheduler.ipynb` runs the same pipeline and shows the results.
 
 ### Competition Settings
-Settings that change from year to year are in `config/competition.toml`:
-- `unlevelled_class_level`: the judge level needed for classes with no level of their own, such as Disability. Defaults to Advanced.
+Settings that change from year to year are in `config/competition.toml`. Each setting has a comment explaining it, and anything left out uses its default:
+- `[[days]]`: each day's name, start and end time, an optional fixed break time, and any classes that must run that day.
+- `[timings]`: set-up, general warm-up, break, warm-up after the break and set-down, and when the break may start.
+- `[venue]`: the number of trampolines, which ones are Ultimates, and the number of DMT and tumbling panels.
+- `[flights]`: flight sizes, whether small flights may be merged, minutes per competitor, warm-up per flight and the longest a flight may take.
+- `[judging]`:
+  - `goal`: fewest judges, or finish earliest
+  - `judge_breaks`: give every judge a break
+  - `unlevelled_class_level`: the judge level needed for classes with no level of their own, such as Disability. Defaults to Advanced.
 - `[judging.class_levels]`: the judge level needed for a particular class, by its exact ClassName. Use it for a Disability class once it has been placed, or for any class that needs a different level from its name.
+- `[judging.open_roles]`: whether Time of Flight, Marshal and Scorekeeper roles can be filled by anyone or only by those who signed up.
+- `[judging.panels.<discipline>]`: how many of each role a panel needs, with changes for particular levels.
+
+The rules behind these settings are in `docs/Scheduling_Rules.md`.
 
 Levels are written as a name (`"Advanced"`) or a number (`4`), on the scale 1 Novice, 2 Intermediate, 3 Intervanced, 4 Advanced, 5 Elite, 6 Elite-Pro.
 
@@ -41,10 +52,12 @@ pytest
 | `trampoline_scheduler/export.py` | Writes the formatted competitor workbook. |
 | `trampoline_scheduler/levels.py` | Turns competitor and judge levels into one numeric scale. |
 | `trampoline_scheduler/people.py` | One record per person, linking competition entries with judging details. |
-| `trampoline_scheduler/settings.py` | Reads `config/competition.toml`. |
+| `trampoline_scheduler/settings.py` | Reads and checks `config/competition.toml`. |
+| `trampoline_scheduler/judging_report.py` | The "do we have enough judges?" report. |
 | `trampoline_scheduler/pipeline.py` | Runs every step in order. |
 | `tests/` | Tests, including checks that the sample outputs don't change unexpectedly. |
-| `docs/Scheduling_Plan.md` | The plan for building judging panels and the schedule. |
+| `docs/Scheduling_Plan.md` | The original plan for building judging panels and the schedule. |
+| `docs/Scheduling_Rules.md` | The agreed rules for the timetable and judging panels. |
 
 If a change is meant to alter an output file, regenerate it with `python -m trampoline_scheduler` and commit it with the change, or the output tests will fail.
 
@@ -63,12 +76,17 @@ The current version of the programme is capable of doing the following operation
   - Competitors with no judging entry, judges with no competition entry, duplicates, and classes with no level (Disability) are listed in a report for the organisers. A close name match in the same club is suggested where one exists.
   - Blank `pref_` columns are added for the organisers to mark judge preferences.
 - Check whether a judge can take a given role on a given class (`JudgeProfile.can_judge`).
+- Report whether there are enough judges (`09_Judging_Report.xlsx`). For every class and role, it shows how many judges are qualified, how many are one level below, and any shortages. It also lists what each judge can do, and anything to check, such as judges not available on any competition day.
 
 ### Next Major Steps
 - **WIP - Matas:** Provide a full breakdown of what the programme can do, as well as future features to be implemented.
 - **WIP - Matas:** Judges are now matched to competitors and can be checked against a class, but they are not yet assigned to panels.
   - DMT (Levels 1-6) and TUM (Levels 1-4) classes use their level number on the TRI scale. TrampOnline gives judges no DMT or TUM level, so a DMT Level 3 class needs a judge whose TRI level for the role is Intervanced or higher. Any class's level can be changed in `config/competition.toml`.
-- **Not started - Matas:** There is no scheduling logic put in place yet.
+- **WIP - Matas:** Scheduling, following `docs/Scheduling_Rules.md`. The settings and the judges report are done. Still to do:
+  - merging small flights
+  - the timetable
+  - assigning judges to panels
+  - the competition workbook
 - **Not started - Anyone:** Include a required medal counter!
 
 #### Frontend and Backend

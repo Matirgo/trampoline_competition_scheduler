@@ -6,11 +6,14 @@ import pandas as pd
 
 logger = logging.getLogger(__name__)
 
+from .settings import FlightSettings
+
+# Defaults, changed with [flights] in config/competition.toml.
 # A class of up to this many competitors stays as one flight.
-SINGLE_FLIGHT_LIMIT = 15
+SINGLE_FLIGHT_LIMIT = FlightSettings.single_flight_limit
 
 # Larger classes are split into flights of at most this many competitors.
-MAX_FLIGHT_SIZE = 12
+MAX_FLIGHT_SIZE = FlightSettings.max_flight_size
 
 
 def split_into_flights(df, max_flight_size=MAX_FLIGHT_SIZE, single_flight_limit=SINGLE_FLIGHT_LIMIT):
@@ -38,7 +41,13 @@ def split_into_flights(df, max_flight_size=MAX_FLIGHT_SIZE, single_flight_limit=
     return flights
 
 
-def extract_flight_map(discipline_df):
+def split_with_settings(df, flight_settings=None):
+    """split_into_flights using the [flights] settings."""
+    flight_settings = flight_settings or FlightSettings()
+    return split_into_flights(df, flight_settings.max_flight_size, flight_settings.single_flight_limit)
+
+
+def extract_flight_map(discipline_df, flight_settings=None):
     """One row per competitor with their Name, ClassName and Flight number."""
     flight_map = []
     for class_name in discipline_df["ClassName"].drop_duplicates():
@@ -46,14 +55,14 @@ def extract_flight_map(discipline_df):
         group.insert(0, "#", range(1, len(group) + 1))
         group = group[["#", "Name", "Club"]]
 
-        for flight_num, flight_df in enumerate(split_into_flights(group), start=1):
+        for flight_num, flight_df in enumerate(split_with_settings(group, flight_settings), start=1):
             for name in flight_df["Name"]:
                 flight_map.append({"Name": name.strip(), "ClassName": class_name, "Flight": flight_num})
 
     return pd.DataFrame(flight_map)
 
 
-def assign_flights(df, by_discipline):
+def assign_flights(df, by_discipline, flight_settings=None):
     """
     Fill the `flight` column of the organised data with each competitor's flight.
 
@@ -62,7 +71,7 @@ def assign_flights(df, by_discipline):
     logged so the organiser can check them.
     """
     combined_flights = pd.concat(
-        [extract_flight_map(by_discipline[d]) for d in ["TRI", "DMT", "TUM", "TRS"]],
+        [extract_flight_map(by_discipline[d], flight_settings) for d in ["TRI", "DMT", "TUM", "TRS"]],
         ignore_index=True,
     )
 
