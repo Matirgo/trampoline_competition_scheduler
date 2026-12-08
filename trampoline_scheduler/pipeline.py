@@ -1,0 +1,92 @@
+"""
+Run every step, in order, writing the numbered files described in
+data/Programme_Processes_for_Files.md.
+
+Each step starts from the file the previous step saved, as the notebook
+did, so any file can be opened and checked on its own.
+"""
+
+import logging
+from dataclasses import dataclass
+from pathlib import Path
+
+import pandas as pd
+
+from .export import write_competitor_workbook
+from .flights import assign_flights
+from .load import apply_competitor_types, duplicate_rows, read_csv, read_trampoline_export, write_csv
+from .organise import organise_by_discipline
+from .people import build_people, people_table
+from .settings import load_settings
+
+logger = logging.getLogger(__name__)
+
+COMPETITORS_EXPORT = "TrampOnline_Sample_Competitors_Not_Encoded.xls"
+JUDGES_EXPORT = "TrampOnline_Sample_Judges_Not_Encoded.xls"
+
+OUTPUT_FILES = {
+    "competitors": "01_TrampOnline_Sample_Competitors.csv",
+    "judges": "02_TrampOnline_Sample_Judges.csv",
+    "typed": "03_Updated_Sample_TrampOnline_Data.csv",
+    "organised": "04_Organised_Sample_TrampOnline_Data.csv",
+    "workbook": "05_Grouped_Competitors_by_Discipline.xlsx",
+    "flights": "06_Organised_Sample_TrampOnline_Data_with_Flights.csv",
+    "people": "07_People.csv",
+    "match_report": "08_Match_Report.csv",
+}
+
+
+@dataclass
+class PipelineResult:
+    output_dir: Path
+    people: dict
+    match_report: object
+
+    def path(self, name):
+        return self.output_dir / OUTPUT_FILES[name]
+
+
+def run(data_dir="data", output_dir=None,
+        competitors_file=COMPETITORS_EXPORT, judges_file=JUDGES_EXPORT, settings=None):
+    """
+    Run the whole pipeline. Outputs go to data_dir/created_files unless
+    output_dir is given. `settings` defaults to config/competition.toml.
+    """
+    settings = settings or load_settings()
+    data_dir = Path(data_dir)
+    output_dir = Path(output_dir) if output_dir else data_dir / "created_files"
+    output_dir.mkdir(parents=True, exist_ok=True)
+    out = {name: output_dir / file_name for name, file_name in OUTPUT_FILES.items()}
+
+    # 01 and 02: read the exports and repair broken accents.
+    write_csv(read_trampoline_export(data_dir / competitors_file), out["competitors"])
+    write_csv(read_trampoline_export(data_dir / judges_file), out["judges"])
+
+    # 03: give the competitor columns sensible types.
+    typed = apply_competitor_types(read_csv(out["competitors"]))
+    duplicates = duplicate_rows(typed)
+    if not duplicates.empty:
+        logger.warning("Found %d exactly duplicated competitor rows:\n%s",
+                       len(duplicates), duplicates.to_string())
+    write_csv(typed, out["typed"])
+
+    # 04: sort by discipline, level, category, name and club.
+    organised, by_discipline = organise_by_discipline(read_csv(out["typed"]))
+    write_csv(organised, out["organised"])
+
+    # 05: the formatted competitor list.
+    write_competitor_workbook(out["workbook"], by_discipline)
+
+    # 06: every competitor's flight number.
+    with_flights = assign_flights(read_csv(out["organised"]), by_discipline)
+    write_csv(with_flights, out["flights"])
+
+    # 07 and 08: one row per person, and anything that couldn't be matched.
+    people, report = build_people(read_csv(out["flights"]), read_csv(out["judges"]), settings)
+    write_csv(people_table(people), out["people"])
+    write_csv(pd.DataFrame(report.rows(), columns=["Issue", "Name", "Club", "Detail"]),
+              out["match_report"])
+    if not report.is_clean:
+        logger.warning("%d records need checking. See %s.", len(report.rows()), out["match_report"].name)
+
+    return PipelineResult(output_dir=output_dir, people=people, match_report=report)

@@ -1,5 +1,16 @@
 # Processing of Files
 
+Every step below is run by `python -m trampoline_scheduler`, using the modules in `trampoline_scheduler/`:
+
+| Step | Output | Module |
+| --- | --- | --- |
+| Data Import and Mojibake Fixes | 01, 02 | `load.py`, `encoding.py` |
+| Data Type Adjustments | 03 | `load.py` |
+| Organisation | 04 | `organise.py` |
+| Competitor List | 05 | `export.py` |
+| Flights | 06 | `flights.py` |
+| People and Match Report | 07, 08 | `people.py` |
+
 ## Data Import
 The programme will first import an Excel (.xls) file from TrampOnline. In the code, this is named as: **"TrampOnline_Sample_Competitors_Not_Encoded.xls"**.
 - There is a **"TrampOnline_Sample_Competitors.xls"**, which contains the correctly encoded characters, however, as this is not what TrampOnline will output, this is only used to provide an example of what the data should look like.
@@ -7,7 +18,7 @@ The programme will first import an Excel (.xls) file from TrampOnline. In the co
 
 ## Mojibake Fixes
 The programme will convert the .xls file into a .csv file with a similar name: **"01_TrampOnline_Sample_Competitors.csv"**, after fixing the garbled characters. The same is done with the judging dataset, which is named **"02_TrampOnline_Sample_Judges.csv"**.
-- To fix the garbled characters and return them to normal, a map of corrupted characters has been made, along with a function that goes through them and fixes any incorrectly encoded characters.
+- To fix the garbled characters and return them to normal, each broken sequence is turned back into its original bytes and decoded as UTF-8 again (`encoding.py`). This covers every accented character, including all fadas, without listing each one by hand.
 - This file is then read into the programme as a Pandas data frame.
 
 ## Data Type Adjustments
@@ -23,3 +34,13 @@ The **"04_Organised_Sample_TrampOnline_Data.csv"** will be used to create the fi
 
 ## Flights
 The same **"04_Organised_Sample_TrampOnline_Data.csv"** will then be used to apply the correct flight numbers to the competitors, and to remove any duplicates that may occur (this code can create such duplicates). The updated .csv file will be almost identical, with the exception of the *"flights"* column containing the correct flight numbers for the competitors. This will be saved as **"06_Organised_Sample_TrampOnline_Data_with_Flights.csv"**.
+
+## People
+The **"06_Organised_Sample_TrampOnline_Data_with_Flights.csv"** and **"02_TrampOnline_Sample_Judges.csv"** files are matched on name and club, giving one row per person in **"07_People.csv"**. Each row has a *"ClassName"* and *"flight"* column per discipline (TRI, DMT, TUM and TRS), the *"Synchro Pair"*, what the person can judge, and blank *"pref_"* columns for the organisers. Synchro entries are split so both partners appear. Judge levels use the same scale as competitor levels, from 1 (Novice) to 6 (Elite-Pro).
+
+## Match Report
+Anything that couldn't be matched cleanly is listed in **"08_Match_Report.csv"**, for the organisers to check:
+- competitors with no judging entry, with a suggested match if a judge in the same club has a very similar name;
+- judges with no competition entry;
+- the same name and club entered twice in one discipline, or twice in the judge file;
+- classes with no level, such as Disability, which are sorted into levels by hand.

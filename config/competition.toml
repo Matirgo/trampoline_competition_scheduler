@@ -1,0 +1,18 @@
+# Competition settings. Edit these for each competition.
+#
+# Levels can be written as a name or a number:
+#   1 Novice, 2 Intermediate, 3 Intervanced, 4 Advanced, 5 Elite, 6 Elite-Pro
+# A judge can judge a class when their level for the role is at least the
+# level the class needs.
+
+[judging]
+# Judge level needed for classes with no level of their own, such as
+# "Disability (any category)".
+unlevelled_class_level = "Advanced"
+
+# Judge level needed for particular classes, by their exact ClassName in the
+# TrampOnline export. Use this when a class needs a different level from the
+# one in its name, for example a Disability class that has been placed.
+[judging.class_levels]
+# "Disability (any category)" = "Intermediate"
+# "Tumbling Level 4" = "Elite-Pro"
