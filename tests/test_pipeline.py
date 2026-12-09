@@ -12,7 +12,8 @@ from openpyxl import load_workbook
 from conftest import COMMITTED_OUTPUTS
 from trampoline_scheduler.pipeline import OUTPUT_FILES
 
-CSV_OUTPUTS = ["competitors", "judges", "typed", "organised", "flights", "people", "match_report"]
+CSV_OUTPUTS = ["competitors", "judges", "typed", "organised", "flights", "people", "match_report",
+               "flight_groups", "timetable", "judging_panels", "judge_days"]
 
 
 @pytest.mark.parametrize("name", CSV_OUTPUTS)
@@ -33,10 +34,11 @@ def workbook_values(path):
     }
 
 
-def test_workbook_matches_the_committed_file(pipeline_result):
-    produced = workbook_values(pipeline_result.path("workbook"))
-    committed = workbook_values(COMMITTED_OUTPUTS / OUTPUT_FILES["workbook"])
-    assert produced == committed
+@pytest.mark.parametrize("name", ["workbook", "judging_report", "competition_workbook"])
+def test_workbooks_match_the_committed_files(pipeline_result, name):
+    produced = workbook_values(pipeline_result.path(name))
+    committed = workbook_values(COMMITTED_OUTPUTS / OUTPUT_FILES[name])
+    assert produced == committed, f"{OUTPUT_FILES[name]} changed"
 
 
 def test_every_competitor_is_in_a_flight(pipeline_result):

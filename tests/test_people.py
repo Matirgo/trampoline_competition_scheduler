@@ -216,3 +216,32 @@ def test_people_table_has_one_row_per_person_with_columns_per_discipline():
     assert ann["ClassName TRI"] == "Novice Women" and ann["flight TRI"] == "2"
     assert ann["ClassName TRS"] == "Synchro Level 1" and ann["Synchro Pair"] == "Cara Dunne"
     assert ann["execution"] == 4 and ann["pref_judge_chair"] is None
+
+
+@pytest.mark.parametrize("answer, manual, digital", [
+    ("Yes - Either", True, True),
+    ("Yes - Manual", True, False),
+    ("Yes - Computer", False, True),
+    ("Yes", True, True),
+    ("No", False, False),
+    (None, False, False),
+])
+def test_recorder_answers_give_manual_and_digital_scorekeepers(answer, manual, digital):
+    profile = JudgeProfile.from_row(judge_row(1, "Ann Byrne", "DCU", recorder=answer))
+    assert (profile.manual_scorekeeper, profile.digital_scorekeeper) == (manual, digital)
+    assert profile.can_judge("manual_scorekeeper", "DMT", 1) == manual
+    assert profile.can_judge("digital_scorekeeper", "TRI", 6) == digital
+
+
+@pytest.mark.parametrize("answer, friday, saturday, sunday, clear", [
+    ("All weekend", True, True, True, True),
+    ("Saturday and Sunday", False, True, True, True),
+    ("Saturday only", False, True, False, True),
+    ("Friday only", True, False, False, True),
+    (None, True, True, True, False),
+    ("Not sure yet", True, True, True, False),
+])
+def test_availability_is_read_by_day(answer, friday, saturday, sunday, clear):
+    profile = JudgeProfile.from_row(judge_row(1, "Ann Byrne", "DCU", judge_availability=answer))
+    assert [profile.available_on(d) for d in ("Friday", "Saturday", "Sunday")] == [friday, saturday, sunday]
+    assert profile.availability_is_clear == clear

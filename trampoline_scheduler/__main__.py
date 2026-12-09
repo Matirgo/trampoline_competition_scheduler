@@ -17,6 +17,8 @@ def main(argv=None):
     parser.add_argument("--competitors", default=COMPETITORS_EXPORT, help="Competitor .xls file name.")
     parser.add_argument("--judges", default=JUDGES_EXPORT, help="Judge .xls file name.")
     parser.add_argument("--settings", help="Competition settings file (default: config/competition.toml).")
+    parser.add_argument("--preferences", help="Organiser judge preferences: a CSV with Name, Club and pref_ "
+                                              "columns (default: DATA_DIR/judge_preferences.csv, if it exists).")
     parser.add_argument("-v", "--verbose", action="store_true", help="Show debug output.")
     args = parser.parse_args(argv)
 
@@ -24,7 +26,7 @@ def main(argv=None):
                         format="%(levelname)s %(name)s: %(message)s")
 
     result = run(args.data_dir, args.output_dir, args.competitors, args.judges,
-                 settings=load_settings(args.settings))
+                 settings=load_settings(args.settings), preferences_file=args.preferences)
     print(f"Wrote {len(result.people)} people and all outputs to {result.output_dir}")
     if not result.match_report.is_clean:
         print(f"{len(result.match_report.rows())} records need checking: see 08_Match_Report.csv")
