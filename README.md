@@ -109,7 +109,13 @@ The current version of the programme is capable of doing the following operation
   - a competitor in two places at once, as a last resort
   - running a class's flights across the break
 - **Not started - Anyone:** Let the organisers decide when classes would run after the elites. Today the scheduler decides for itself. Qualified judges come first, so it will put a class after the elites rather than use more judges below the level needed. In the sample, Intervanced runs after the elites to save about three Execution judges from being one level below. Instead, the organisers should be asked whether they are happy with that, or would rather keep the elites last and accept the less qualified judges.
+- **Not started - Anyone:** Test the scheduler against a real past competition, such as ISTO 2026, whose timetable was made by hand. Run it on that competition's TrampOnline exports and compare the finishing time, the number of judges, the places with a judge below the level needed, and any choices an organiser wouldn't make. This also shows whether the two last resorts above are needed in practice.
 - **Not started - Anyone:** Include a required medal counter!
+  - Count the medals needed, so the organisers know how many to order.
+  - Put medal ceremonies on the timetable, in the spare time the day now leaves (for example "Medals at 16:15").
+  - Rules to agree first: medals after each class, in batches, or all at the end; how many places get a medal; and how merged flights and the separate genders are handled.
+- **Not started - Anyone:** Show the final judge assignment in the judges report (`09_Judging_Report.xlsx`). Today it only shows whether there are enough judges, before scheduling.
+- **Not started - Anyone:** Explain idle panels. Some trampolines sit idle for a while, for example in the sample from about 11:30 to lunch, because there aren't enough free judges rather than for lack of room. A note on the timetable saying why would help organisers trust it.
 
 #### Frontend and Backend
 The application may work well with a frontend or a backend. Users may appreciate such a display as opposed to one that is run from the command line, or from an IDE. With this in mind, there are a variety of other tasks that may be done.
