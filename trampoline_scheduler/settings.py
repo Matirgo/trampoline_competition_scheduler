@@ -170,6 +170,9 @@ class TimingSettings:
     general_warmup_minutes: int = 30
     break_minutes: int = 60
     after_break_warmup_minutes: int = 15
+    # On a day with Elite or Elite-Pro and a break, every Elite and Elite-Pro
+    # competitor walks out straight after the break. 0 for no walkout.
+    elite_walkout_minutes: int = 5
     setdown_minutes: int = 30
     # When the scheduler places the break, it starts between these times.
     break_earliest: str = "12:00"
@@ -377,7 +380,7 @@ def _timings(data):
     defaults = TimingSettings()
     values = {}
     for name in ("setup_minutes", "general_warmup_minutes", "break_minutes",
-                 "after_break_warmup_minutes", "setdown_minutes"):
+                 "after_break_warmup_minutes", "elite_walkout_minutes", "setdown_minutes"):
         values[name] = _whole_number(data.get(name, getattr(defaults, name)), f"timings.{name}")
         _five_minutes(values[name], f"timings.{name}")
     for name in ("break_earliest", "break_latest"):

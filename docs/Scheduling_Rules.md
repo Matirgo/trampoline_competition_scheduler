@@ -21,8 +21,12 @@ Still to do: letting a competitor be in two places at once as a last resort, and
   - the warm-up after the break (default 15 minutes)
   - set-down at the end of the day (default 30 minutes)
 - There is one break a day, around the middle. The scheduler places it between 12:00 and 13:30 unless the organisers set a time.
+- **Elite Walkout** (added 9 December 2026): on a day with individual Elite or Elite-Pro and a break, every Elite and Elite-Pro competitor walks out straight after the break (default 5 minutes, `elite_walkout_minutes`, 0 for none). The first elite flight warms up straight after the walkout, while every other panel has its warm-up after the break. Elite and Elite-Pro usually follow each other on one panel, rarely two.
+  - A day with elites but no break, such as a Friday evening, has no walkout, and that is flagged.
+- **Elites at the end of the day:** ideally the elites compete on their own, with every other class finished before the break. If that can't be done, other classes run alongside the elites. Only as a last resort do other classes carry on after the elites finish. Each case is flagged. The break can move within its allowed times to help.
 - A day can have no break, such as a Friday evening. It then has no warm-up after the break either.
 - Every time on the timetable is on a 5-minute mark (10:00, 10:05, 10:10 and so on). Clean times matter more than squeezing every minute.
+- **As early as possible:** delays are common, so everything goes as early in the day as the judges allow, and spare time is left at the end of the day.
 
 ## Panels
 - There are usually 1 to 5 trampoline panels. DMT and tumbling each have their own panels, running alongside the trampolines, if the competition has them at all.
@@ -43,14 +47,15 @@ Still to do: letting a competitor be in two places at once as a last resort, and
 - There are no qualifying rounds or finals. Each competitor competes twice (set and voluntary) in their flight's block.
 
 ## How the Timetable Is Built
-- **Days:** each flight group is given a day first. On each day, groups are placed one at a time on the panel where they can start soonest, lowest levels first. A group's flights run back to back on one panel, with the same judges.
+- **Days:** each flight group is given a day first. On each day, elite groups are placed first, straight after the walkout. Then the other groups are placed one at a time on the panel where they can start soonest, lowest levels first, filling any gaps. A group's flights run back to back on one panel, with the same judges.
+- **Enough judges:** a group only starts once enough qualified judges are free to staff its panel alongside the panels already running, counting each role and the fact that a person holds one place at a time. Otherwise it waits for a later slot. A shortage a class would have even on its own, such as too few Elite-Pro judges, doesn't hold it back.
 - **Shared competitors:** strict level order can get stuck on clashes between shared competitors. So a few orders that keep levels within about two of each other are also tried, and the best plan is kept. The orders are fixed, so the same files always give the same timetable.
 - **Trampolines used** (`trampolines_to_use`):
   - **"all"** (default) uses every trampoline. With 4 or more, one is kept free for free bouncing (`free_bouncing`), unless the day needs it. The free one is the highest-numbered trampoline that isn't an Ultimate, and it shows on the timetable as *Free bouncing*.
   - **A number** uses exactly that many.
   - **"fewest"** uses as few as fit. It needs fewer judges at once but makes a tighter day, so it's an option rather than the default.
 - DMT and tumbling always use all their panels.
-- **"Fewest judges":** flights get as much time as fits. The scheduler first looks for a plan giving at least `preferred_minutes_per_competitor` (default 2.5), trying every allowed trampoline count. Only if none fits does it go lower, down to `minutes_per_competitor`, and that is reported as a tight day. With "fewest" and the preferred time set to the minimum, the day is packed as tightly as possible.
+- **"Fewest judges":** flights get `preferred_minutes_per_competitor` (default 2.5), and no more, so spare time is left at the end of the day. Every allowed trampoline count is tried first. Only if none fits does it go lower, down to `minutes_per_competitor`, and that is reported as a tight day.
 - **"Finish earliest":** flights get `minutes_per_competitor` and the plan that finishes first is kept.
 - **Ultimates:** in both cases, Elite and Elite-Pro off an Ultimate counts against a plan, as does Advanced, but less. On a day with Elite or Elite-Pro, lower levels keep off the Ultimates.
 - **Breaks:** a day whose flights all finish before the break has no break.
@@ -61,7 +66,7 @@ Still to do: letting a competitor be in two places at once as a last resort, and
 ## Flight Timing
 - Each flight has its own warm-up straight before it competes, on its own trampoline (default 15 minutes, usually 10 to 20). That trampoline is not free for anything else at the time.
 - Competing time is about 2 minutes per competitor, covering both routines, rounded up to the next 5 minutes.
-- When there is spare time, flights get up to twice minutes_per_competitor, and each level above Novice 4% more again, so Elite-Pro gets 20% more than Novice. When there are plenty of panels, flights get more time. In one past competition, 12 competitors had a 10-minute warm-up and 30 to 50 minutes to compete. When panels are tight, they get less.
+- Flights get the preferred time per competitor, and each level above Novice 4% more again, so Elite-Pro gets 20% more than Novice. Spare time is not used to stretch flights; it is left at the end of the day for delays. When panels are tight, flights get less.
 - A flight takes at most an hour, warm-up included.
 - Fitting everything into the day comes first. Anything that can't fit is reported.
 
@@ -138,6 +143,7 @@ Still to do: letting a competitor be in two places at once as a last resort, and
   - then each level below the level needed (CJP most, then DD, then Execution)
   - then a judge not signed up for their role, then a judge left without a break
   - with "fewest judges", every person judging counts a little
+  - each other class running alongside the elites counts a little, and each finishing after them a little more, but less than a judge below level, so qualified panels still come first
 
   In the sample, this took the day from 3 empty places and 10 judges below level to no empty places and 4 Execution judges one level below.
 - **Competing order:** competitors who judge later that day go to the front of their flight.
@@ -159,16 +165,17 @@ Everyone on a panel gets the same paid lunch, however much they judged. `13_Judg
    - **Judges:** what each judge can do.
    - **Checks:** anything to look at, such as unclear availability.
 2. **The competition workbook** (`14_Competition_Workbook.xlsx`), with each sheet in this order:
+   The look follows the timetables organisers already use (ISTO 2026): Arial, bold labels and thick borders. Every panel has its own colour, which is used for its timetable column, its judging panels and its flights. Competing is the darker shade and warm-up the lighter one.
    1. **Timetable:** each day as a grid, with panels across and 5-minute rows down.
-      - Each flight's warm-up and competing time is a block on its panel, coloured by discipline, with its times, number of competitors and minutes each.
-      - Set-up, the general warm-up, the break, the warm-up after it and set-down run across every panel.
+      - Each flight's warm-up and competing time is a block on its panel, in the panel's colour, with its times, number of competitors and minutes each.
+      - Set-up, the general warm-up, the lunch break, the Elite Walkout, the warm-up after lunch and set-down run across every panel.
       - A trampoline kept for free bouncing is shaded.
       - Anything to check, such as a tight day, is listed at the top.
    2. **Judges:**
       - the paid-lunch count for each day
       - "Things to check": how many places use a judge below the level needed, and that panels are kept qualified before keeping the number of judges down
-      - every panel with its judges, with flagged judges highlighted and empty places in red
+      - each day's panels by discipline, each with its roles across (CJP, Ex1 to Ex4, DD, HD1, HD2 and so on) and each judge's name and club, with flagged judges highlighted, a Note row where needed and empty places in red
       - every judge's day, and whether they get a break
    3. **Competitors:**
-      - every flight in running order, with its competitors in competing order
+      - a card for every flight group, by day and discipline, with each flight's panel and times and its competitors in competing order
       - every competitor A to Z, with their day, warm-up and competing times, panel and place in the order

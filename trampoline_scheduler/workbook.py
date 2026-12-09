@@ -2,13 +2,18 @@
 The competition workbook: the timetable, the judging panels and the
 competitors, each on its own sheet of one Excel file, in that order.
 
+The look follows the timetables organisers already use: every panel has its
+own colour, used for its column on the timetable, its judging panels and its
+flights. Competing is the darker shade and warm-up the lighter one.
+
 - Timetable: each day as a grid, with panels across and times down in
-  5-minute rows. Each flight's warm-up and competing time is a coloured block
-  on its panel. Set-up, warm-ups, the break and set-down run across every panel.
+  5-minute rows. Each flight's warm-up and competing time is a block on its
+  panel. Set-up, warm-ups, the break, the Elite Walkout and set-down run
+  across every panel.
 - Judges: the number of people judging each day (the paid lunches), anything
-  to check, every panel with its judges, and every judge's day.
-- Competitors: every flight in running order, then every competitor A to Z
-  with when and where they compete.
+  to check, every panel with its judges' roles across, and every judge's day.
+- Competitors: a card for every flight group, with its flights and their
+  competitors in competing order, then every competitor A to Z.
 """
 
 import unicodedata
@@ -17,26 +22,52 @@ import pandas as pd
 
 from .judging import judge_rows
 from .levels import LEVEL_NAMES
-from .settings import PANEL_ROLES, minutes_of
-from .timetable import TRAMPOLINE, clock, competing_window, venue_panels
+from .settings import minutes_of
+from .timetable import DMT, TRAMPOLINE, TUMBLING, clock, day_wide_events, venue_panels
 
-BLUE = "#D9E1F2"
-GREY = "#E7E6E6"
-DARK = "#1F3864"
+FONT = "Arial"
 
-# Competing and warm-up colours for each discipline.
-DISCIPLINE_COLOURS = {
-    "TRI": ("#9DC3E6", "#DEEBF7"),
-    "TRS": ("#C9B3E6", "#EDE4F7"),
-    "DMT": ("#A9D18E", "#E2F0D9"),
-    "TUM": ("#F4B183", "#FBE5D6"),
+# (light, dark) for each trampoline in number order, then DMT and tumbling.
+# The light shade is for headers and warm-ups, the dark for competing.
+TRAMPOLINE_COLOURS = [
+    ("#F4CCCC", "#EA9999"),  # Pink
+    ("#C9DAF8", "#A4C2F4"),  # Blue
+    ("#D9EAD3", "#B6D7A8"),  # Green
+    ("#FFF2CC", "#FFE599"),  # Yellow
+    ("#FCE5CD", "#F9CB9C"),  # Orange
+]
+KIND_COLOURS = {DMT: ("#EAD1DC", "#D5A6BD"), TUMBLING: ("#D9D2E9", "#B4A7D6")}
+
+GREY = "#EFEFEF"
+PEACH = "#FCE5CD"
+DAY_COLOURS = ["#D9D2E9", "#C9DAF8", "#FCE5CD"]
+DAY_WIDE = {
+    "Set-up": ("Set-up", GREY),
+    "General warm-up": ("General Warm-Up", GREY),
+    "Break": ("Lunch Break", PEACH),
+    "Elite Walkout": ("ELITE WALKOUT", "#B6D7A8"),
+    "Warm-up after break": ("Warm-Up After Lunch", GREY),
+    "Set-down": ("Set-down", "#EAD1DC"),
 }
-DAY_WIDE_COLOURS = {
-    "Set-up": GREY, "General warm-up": "#FFF2CC", "Break": "#FFE699",
-    "Warm-up after break": "#FFF2CC", "Set-down": GREY,
-}
+TITLE = "#EA9999"
+SECTIONS = {"TRI": ("TRAMPOLINE", "#CFE2F3"), "TRS": ("SYNCHRO", "#D0E0E3"),
+            "DMT": ("DMT", "#EAD1DC"), "TUM": ("TUMBLING", "#D9D2E9")}
 FLAG = "#FFEB9C"
 EMPTY = "#FFC7CE"
+
+# Roles left to right on a judging panel.
+ROLE_COLUMNS = ("cjp", "execution", "dd", "hd", "desync", "time_of_flight",
+                "digital_scorekeeper", "manual_scorekeeper", "marshal")
+ROLE_SHORT = {"cjp": "CJP", "execution": "Ex", "dd": "DD", "hd": "HD", "desync": "Desync",
+              "time_of_flight": "ToF", "digital_scorekeeper": "Digital Scorekeeper",
+              "manual_scorekeeper": "Manual Scorekeeper", "marshal": "Marshal"}
+
+
+def panel_colours(panel):
+    """(light, dark) for a panel."""
+    if panel.kind == TRAMPOLINE:
+        return TRAMPOLINE_COLOURS[(panel.number - 1) % len(TRAMPOLINE_COLOURS)]
+    return KIND_COLOURS[panel.kind]
 
 
 class _Formats:
@@ -45,30 +76,28 @@ class _Formats:
         self._cache = {}
 
     def get(self, **props):
+        props = {"font_name": FONT, **props}
         key = tuple(sorted(props.items()))
         if key not in self._cache:
             self._cache[key] = self.book.add_format(props)
         return self._cache[key]
 
-    @property
-    def title(self):
-        return self.get(bold=True, font_size=16, font_color="white", bg_color=DARK, valign="vcenter")
+    def bar(self, colour, size=16, **props):
+        """A coloured bar across the sheet, like the sheet and section titles."""
+        return self.get(**{"bold": True, "font_size": size, "bg_color": colour, "align": "center",
+                           "valign": "vcenter", "border": 1, **props})
 
     @property
     def heading(self):
-        return self.get(bold=True, font_size=12, font_color=DARK, bottom=2, bottom_color=DARK)
+        return self.get(bold=True, font_size=13, bottom=2)
 
     @property
     def header(self):
-        return self.get(bold=True, bg_color=BLUE, border=1, align="center", valign="vcenter", text_wrap=True)
+        return self.get(bold=True, border=1, align="center", valign="vcenter", text_wrap=True, bg_color=GREY)
 
     @property
     def cell(self):
         return self.get(border=1, valign="top")
-
-    @property
-    def wrap(self):
-        return self.get(border=1, valign="top", text_wrap=True)
 
     @property
     def note(self):
@@ -80,6 +109,16 @@ def _merge(sheet, first_row, first_col, last_row, last_col, value, fmt):
         sheet.write(first_row, first_col, value, fmt)
     else:
         sheet.merge_range(first_row, first_col, last_row, last_col, value, fmt)
+
+
+def _things_to_check(sheet, row, last_col, notes, formats):
+    """Write (issue, detail) notes as yellow bars. Returns the next row."""
+    for issue, detail in notes:
+        _merge(sheet, row, 0, row, last_col, f"{issue}: {detail}",
+               formats.get(bg_color=FLAG, text_wrap=True, valign="vcenter", border=1))
+        sheet.set_row(row, 30)
+        row += 1
+    return row
 
 
 def write_competition_workbook(path, timetable, judging):
@@ -95,21 +134,33 @@ def write_competition_workbook(path, timetable, judging):
 # Timetable
 # ---------------------------------------------------------------------------
 
-def _day_events(plan, settings):
-    """(start, end, activity) for the day-wide activities."""
-    t = settings.timings
-    day_start = minutes_of(plan.day.start)
-    first, _ = competing_window(plan.day, settings)
-    events = [(day_start, day_start + t.setup_minutes, "Set-up"),
-              (day_start + t.setup_minutes, first, "General warm-up")]
-    if plan.break_start is not None:
-        after = plan.break_start + t.break_minutes
-        events.append((plan.break_start, after, "Break"))
-        if t.after_break_warmup_minutes:
-            events.append((after, after + t.after_break_warmup_minutes, "Warm-up after break"))
-    end = plan.last_end or first
-    events.append((end, end + t.setdown_minutes, "Set-down"))
-    return [(s, e, a) for s, e, a in events if e > s]
+def _column_runs(columns, taken):
+    """Runs of neighbouring columns from 1 to `columns` that aren't `taken`, as (first, last)."""
+    runs = []
+    for col in range(1, columns + 1):
+        if col in taken:
+            continue
+        if runs and runs[-1][1] == col - 1:
+            runs[-1] = (runs[-1][0], col)
+        else:
+            runs.append((col, col))
+    return runs
+
+
+ROW_POINTS = 16  # The height of a 5-minute row.
+
+
+def _block_size(text, rows, width, large, small=8):
+    """
+    The largest font size, up to `large`, at which bold `text` fits a block
+    `rows` 5-minute rows tall and `width` characters wide.
+    """
+    for size in range(large, small, -1):
+        per_line = max(1, int(width * 0.85 * 11 / size))
+        lines = sum(max(1, -(-len(line) // per_line)) for line in text.split("\n"))
+        if lines * size * 1.3 <= rows * ROW_POINTS - 2:
+            return size
+    return small
 
 
 def _timetable_sheet(book, timetable, formats):
@@ -118,35 +169,33 @@ def _timetable_sheet(book, timetable, formats):
     panels = venue_panels(settings)
     columns = len(panels)
     sheet.set_column(0, 0, 8)
-    sheet.set_column(1, columns, 30)
+    sheet.set_column(1, columns, 32)
     sheet.set_landscape()
     sheet.fit_to_pages(1, 0)
-    sheet.hide_gridlines(2)
+    sheet.set_default_row(ROW_POINTS)
 
-    _merge(sheet, 0, 0, 1, columns, "COMPETITION TIMETABLE", formats.title)
-    row = 2
-    if timetable.notes:
-        for issue, detail in timetable.notes:
-            _merge(sheet, row, 0, row, columns, f"{issue}: {detail}", formats.get(bg_color=FLAG, text_wrap=True))
-            row += 1
-    row += 1
+    _merge(sheet, 0, 0, 0, columns, "COMPETITION TIMETABLE", formats.bar(TITLE, 25))
+    sheet.set_row(0, 40)
+    row = _things_to_check(sheet, 1, columns, timetable.notes, formats) + 1
 
-    time_format = formats.get(font_size=9, align="right", valign="top", font_color="#595959", top=1,
-                              top_color="#D9D9D9")
-    hour_format = formats.get(font_size=9, bold=True, align="right", valign="top", top=1)
-    for plan in timetable.days:
+    time_format = formats.get(bold=True, font_size=10, align="center", valign="top", font_color="#595959")
+    hour_format = formats.get(bold=True, font_size=10, align="center", valign="top", top=1)
+    for index, plan in enumerate(timetable.days):
         if not plan.flights and not plan.unplaced:
             continue
         day_start = minutes_of(plan.day.start)
-        events = _day_events(plan, settings)
+        events = day_wide_events(plan, settings)
         day_end = max(e for _, e, _ in events)
-        _merge(sheet, row, 0, row, columns, plan.day.name.upper(), formats.get(
-            bold=True, font_size=13, font_color="white", bg_color="#2F5597", align="center"))
+        _merge(sheet, row, 1, row, columns, f"{plan.day.name} ({clock(day_start)} - {clock(day_end)})",
+               formats.bar(DAY_COLOURS[index % len(DAY_COLOURS)], 24, border=2))
+        sheet.set_row(row, 36)
         row += 1
-        sheet.write(row, 0, "Time", formats.header)
         for col, panel in enumerate(panels, start=1):
-            sheet.write(row, col, panel.name, formats.header)
-        sheet.set_row(row, 30)
+            light, _ = panel_colours(panel)
+            sheet.write(row, col, panel.name, formats.bar(light, 14, border=2))
+        sheet.set_row(row, 24)
+        if index == 0:
+            sheet.freeze_panes(row + 1, 1)
         top = row + 1
 
         def row_of(minutes):
@@ -156,10 +205,16 @@ def _timetable_sheet(book, timetable, formats):
             sheet.write(row_of(minutes), 0, clock(minutes), hour_format if minutes % 60 == 0 else time_format)
 
         for start, end, activity in events:
-            _merge(sheet, row_of(start), 1, row_of(end) - 1, columns,
-                   f"{activity}  {clock(start)}-{clock(end)}",
-                   formats.get(bg_color=DAY_WIDE_COLOURS[activity], align="center", valign="vcenter",
-                               border=1, italic=True))
+            # Panels with a flight at the time, such as the first elite flight
+            # warming up after the walkout, keep their own block.
+            taken = {panels.index(f.panel) + 1 for f in plan.flights if f.warmup_start < end and start < f.end}
+            label, colour = DAY_WIDE[activity]
+            for first_col, last_col in _column_runs(columns, taken):
+                text = f"{label}: {clock(start)} - {clock(end)}"
+                size = _block_size(text, (end - start) // 5, 32 * (last_col - first_col + 1), 28)
+                _merge(sheet, row_of(start), first_col, row_of(end) - 1, last_col, text,
+                       formats.get(bold=True, font_size=size, bg_color=colour, align="center", valign="vcenter",
+                                   border=2, text_wrap=True))
 
         if plan.flights:
             first, last = min(f.warmup_start for f in plan.flights), plan.last_end
@@ -167,56 +222,72 @@ def _timetable_sheet(book, timetable, formats):
                 col = panels.index(panel) + 1
                 _merge(sheet, row_of(first), col, row_of(last) - 1, col, "Free bouncing",
                        formats.get(pattern=8, bg_color="#F2F2F2", fg_color="#F2F2F2", align="center",
-                                   valign="vcenter", font_color="#7F7F7F", border=1))
+                                   valign="vcenter", font_color="#7F7F7F", border=1, font_size=14))
 
         for flight in plan.flights:
             col = panels.index(flight.panel) + 1
-            competing, warming = DISCIPLINE_COLOURS.get(flight.group.discipline, (BLUE, BLUE))
-            flight_label = (f"Flight {flight.number} of {len(flight.group.flights)}"
-                            if len(flight.group.flights) > 1 else "")
-            _merge(sheet, row_of(flight.warmup_start), col, row_of(flight.start) - 1, col,
-                   f"Warm-up: {flight.group.name} {flight_label}".strip(),
-                   formats.get(bg_color=warming, font_size=9, align="center", valign="vcenter",
-                               text_wrap=True, border=1, italic=True))
+            light, dark = panel_colours(flight.panel)
+            label = flight.group.name + (f" Flight {flight.number}" if len(flight.group.flights) > 1 else "")
+            warmup = f"{label} Warm-Up"
+            size = _block_size(warmup, (flight.start - flight.warmup_start) // 5, 32, 11)
+            _merge(sheet, row_of(flight.warmup_start), col, row_of(flight.start) - 1, col, warmup,
+                   formats.get(bold=True, font_size=size, bg_color=light, align="center", valign="vcenter",
+                               text_wrap=True, left=2, right=2, top=2))
+            rows = (flight.end - flight.start) // 5
             per = f"{flight.minutes_per_competitor:.1f}".rstrip("0").rstrip(".")
-            short = (flight.end - flight.start) // 5 <= 2  # Two rows or fewer: one small line.
-            if short:
-                text = " ".join(part for part in (flight.group.name, flight_label,
-                                                   f"{clock(flight.start)}-{clock(flight.end)}") if part)
+            if rows <= 2:
+                text = f"{label}  {clock(flight.start)}-{clock(flight.end)}"
             else:
-                text = "\n".join(part for part in (
-                    flight.group.name, flight_label,
-                    f"{clock(flight.start)}-{clock(flight.end)} · {len(flight.entries)} competitors · {per} min each",
-                ) if part)
+                text = (f"{label}\n{clock(flight.start)} - {clock(flight.end)}\n"
+                        f"{len(flight.entries)} competitors · {per} min each")
             _merge(sheet, row_of(flight.start), col, row_of(flight.end) - 1, col, text,
-                   formats.get(bg_color=competing, bold=True, align="center", valign="vcenter",
-                               text_wrap=True, border=2, **({"font_size": 8} if short else {})))
+                   formats.get(bold=True, font_size=_block_size(text, rows, 32, 16), bg_color=dark, align="center",
+                               valign="vcenter", text_wrap=True, left=2, right=2, bottom=2))
         row = row_of(day_end) + 1
 
         for group in plan.unplaced:
             _merge(sheet, row, 0, row, columns, f"Not placed: {group.name} ({group.entry_count} competitors)",
-                   formats.get(bg_color=EMPTY, bold=True))
+                   formats.get(bg_color=EMPTY, bold=True, border=1))
             row += 1
         row += 2
-
-    sheet.freeze_panes(4, 1)
 
 
 # ---------------------------------------------------------------------------
 # Judges
 # ---------------------------------------------------------------------------
 
+def _role_headers(places):
+    """Column headings for a panel's places, in ROLE_COLUMNS order: CJP, Ex1, Ex2..."""
+    places = sorted(places, key=lambda p: ROLE_COLUMNS.index(p.role))
+    counts = {}
+    for place in places:
+        counts[place.role] = counts.get(place.role, 0) + 1
+    seen = {}
+    headers = []
+    for place in places:
+        seen[place.role] = seen.get(place.role, 0) + 1
+        short = ROLE_SHORT[place.role]
+        numbered = counts[place.role] > 1 and place.role in ("execution", "dd", "hd", "desync")
+        headers.append(f"{short}{seen[place.role]}" if numbered else short)
+    return places, headers
+
+
 def _judges_sheet(book, timetable, judging, formats):
     sheet = book.add_worksheet("Judges")
-    widths = [12, 24, 36, 13, 20, 24, 18, 36]
-    for col, width in enumerate(widths):
-        sheet.set_column(col, col, width)
+    by_group = {}
+    for place in judging.places:
+        by_group.setdefault((place.day, id(place.group)), []).append(place)
+    widest = max((len(places) for places in by_group.values()), default=11)
+    last_col = max(widest + 1, 8)
+    sheet.set_column(0, 0, 9)
+    sheet.set_column(1, last_col, 18)
     sheet.set_landscape()
     sheet.fit_to_pages(1, 0)
-    last_col = len(widths) - 1
-    _merge(sheet, 0, 0, 1, last_col, "JUDGING PANELS", formats.title)
 
-    row = 3
+    _merge(sheet, 0, 0, 0, last_col, "JUDGING PANELS", formats.bar(TITLE, 25))
+    sheet.set_row(0, 40)
+
+    row = 2
     sheet.write(row, 0, "Paid lunches", formats.heading)
     row += 1
     for plan in timetable.days:
@@ -241,7 +312,7 @@ def _judges_sheet(book, timetable, judging, formats):
                       "filled, shown in red below.")
     other = [p for p in judging.flagged if not p.levels_below]
     if other:
-        checks.append(f"{len(other)} other place{'s are' if len(other) != 1 else ' is'} flagged in the Note column.")
+        checks.append(f"{len(other)} other place{'s are' if len(other) != 1 else ' is'} flagged in the Note rows.")
     if not checks:
         checks.append("Nothing to check: every place has a qualified judge.")
     for text in checks:
@@ -249,59 +320,75 @@ def _judges_sheet(book, timetable, judging, formats):
         sheet.set_row(row, 30)
         row += 1
 
-    row += 1
-    sheet.write(row, 0, "Panels", formats.heading)
-    row += 1
-    headers = ["Day", "Panel", "Flight group", "Judges' time", "Role", "Judge", "Club", "Note"]
-    for col, header in enumerate(headers):
-        sheet.write(row, col, header, formats.header)
-    header_row = row
-    row += 1
-
-    by_group = {}
-    for place in judging.places:
-        by_group.setdefault((place.day, id(place.group)), []).append(place)
-    for places in by_group.values():
-        first = places[0]
-        group_format = formats.get(border=1, valign="vcenter", text_wrap=True, bold=True)
-        end_row = row + len(places) - 1
-        level = LEVEL_NAMES[first.group.judge_level]
-        _merge(sheet, row, 0, end_row, 0, first.day, group_format)
-        _merge(sheet, row, 1, end_row, 1, first.panel.name, group_format)
-        _merge(sheet, row, 2, end_row, 2, f"{first.group.name}\nJudges at {level} level", group_format)
-        _merge(sheet, row, 3, end_row, 3, f"{clock(first.start)}-{clock(first.end)}", group_format)
-        for place in places:
-            colour = EMPTY if place.judge is None else FLAG if place.note else None
-            fmt = formats.get(border=1, valign="top", **({"bg_color": colour} if colour else {}))
-            wrap = formats.get(border=1, valign="top", text_wrap=True, **({"bg_color": colour} if colour else {}))
-            sheet.write(row, 4, PANEL_ROLES[place.role], fmt)
-            sheet.write(row, 5, place.judge.name if place.judge else "", fmt)
-            sheet.write(row, 6, place.judge.club if place.judge else "", fmt)
-            sheet.write(row, 7, place.note, wrap)
-            row += 1
-        # A thick line between panels.
-        for col in range(len(headers)):
-            sheet.write_blank(row, col, None, formats.get(top=2))
+    label = formats.get(italic=True, border=1, valign="top")
+    for plan in timetable.days:
+        groups = [places for (day, _), places in by_group.items() if day == plan.day.name]
+        if not groups:
+            continue
         row += 1
-    sheet.freeze_panes(header_row + 1, 0)
+        _merge(sheet, row, 0, row, last_col, f"{plan.day.name.upper()} JUDGES PANELS", formats.bar(TITLE, 22))
+        sheet.set_row(row, 34)
+        row += 2
+        for discipline, (section, colour) in SECTIONS.items():
+            mine = sorted((places for places in groups if places[0].group.discipline == discipline),
+                          key=lambda places: (places[0].start, places[0].panel.number))
+            if not mine:
+                continue
+            _merge(sheet, row, 0, row, last_col, section, formats.bar(colour, 20, bold=False))
+            sheet.set_row(row, 30)
+            row += 2
+            for places in mine:
+                row = _panel_block(sheet, row, last_col, places, formats, label)
+            row += 1
 
     row += 1
     sheet.write(row, 0, "Every judge's day", formats.heading)
     row += 1
-    headers = ["Day", "Name", "Panels", "Minutes", "Has a break", "Club", "Competes in", "Judging"]
+    headers = ["Day", "Name", "Club", "Panels", "Minutes", "Has a break", "Competes in", "Judging"]
     for col, header in enumerate(headers):
         sheet.write(row, col, header, formats.header)
     row += 1
     for judge in judge_rows(judging, timetable):
-        values = [judge["Day"], judge["Name"], judge["Panels"], judge["Minutes Judging"], judge["Has a Break"],
-                  judge["Club"], judge["Competes"] or "", judge["Roles"].replace("; ", "\n")]
+        values = [judge["Day"], judge["Name"], judge["Club"], judge["Panels"], judge["Minutes Judging"],
+                  judge["Has a Break"], judge["Competes"] or "", judge["Roles"].replace("; ", "\n")]
         no_break = judge["Has a Break"] != "Yes"
         for col, value in enumerate(values):
-            props = {"border": 1, "valign": "top", "text_wrap": col == 7}
-            if no_break and col == 4:
+            props = {"border": 1, "valign": "top", "text_wrap": col >= 6}
+            if no_break and col == 5:
                 props["bg_color"] = FLAG
-            sheet.write(row, col, value, formats.get(**props))
+            last = col if col < 7 else last_col
+            _merge(sheet, row, col, row, last, value, formats.get(**props))
         row += 1
+
+
+def _panel_block(sheet, row, last_col, places, formats, label):
+    """One panel: a coloured bar, then the roles across with each judge's name and club. Returns the next row."""
+    first = places[0]
+    light, _ = panel_colours(first.panel)
+    level = LEVEL_NAMES[first.group.judge_level]
+    _merge(sheet, row, 0, row, last_col,
+           f"{first.group.name}     {first.panel.name}     {clock(first.start)} - {clock(first.end)}     "
+           f"Judges at {level} level",
+           formats.get(font_size=14, bg_color=light, valign="vcenter", border=1))
+    sheet.set_row(row, 24)
+    places, headers = _role_headers(places)
+    noted = any(p.note for p in places)
+    sheet.write(row + 1, 0, "", label)
+    sheet.write(row + 2, 0, "Name", label)
+    sheet.write(row + 3, 0, "Club", label)
+    if noted:
+        sheet.write(row + 4, 0, "Note", label)
+    for col, (place, header) in enumerate(zip(places, headers), start=1):
+        colour = EMPTY if place.judge is None else FLAG if place.note else None
+        extra = {"bg_color": colour} if colour else {}
+        sheet.write(row + 1, col, header, formats.get(bold=True, border=1, text_wrap=True, valign="top"))
+        sheet.write(row + 2, col, place.judge.name if place.judge else "Nobody available",
+                    formats.get(border=1, valign="top", text_wrap=True, **extra))
+        sheet.write(row + 3, col, place.judge.club if place.judge else "", formats.get(border=1, **extra))
+        if noted:
+            sheet.write(row + 4, col, place.note, formats.get(border=1, valign="top", text_wrap=True,
+                                                               font_size=9, **extra))
+    return row + (6 if noted else 5)
 
 
 # ---------------------------------------------------------------------------
@@ -314,66 +401,95 @@ def _sort_name(name):
     return "".join(c for c in text if not unicodedata.combining(c)).casefold()
 
 
+# Each card is #, Name, Club and a gap column.
+CARD_WIDTHS = (4, 24, 14, 2)
+CARDS_ACROSS = 5
+
+
 def _competitors_sheet(book, timetable, formats):
     sheet = book.add_worksheet("Competitors")
-    widths = [12, 16, 24, 36, 12, 5, 40, 20, 44]
-    for col, width in enumerate(widths):
-        sheet.set_column(col, col, width)
+    for card in range(CARDS_ACROSS):
+        for offset, width in enumerate(CARD_WIDTHS):
+            sheet.set_column(card * len(CARD_WIDTHS) + offset, card * len(CARD_WIDTHS) + offset, width)
+    last_col = CARDS_ACROSS * len(CARD_WIDTHS) - 2
+    sheet.set_landscape()
     sheet.fit_to_pages(1, 0)
-    last_col = len(widths) - 1
-    _merge(sheet, 0, 0, 1, last_col, "COMPETITORS", formats.title)
-
-    row = 3
-    sheet.write(row, 0, "Running order", formats.heading)
-    _merge(sheet, row + 1, 0, row + 1, last_col,
-           "Each flight in time order, with its competitors in the order they compete. Everyone competes twice "
+    _merge(sheet, 0, 0, 0, last_col, "COMPETITORS", formats.bar(TITLE, 25))
+    sheet.set_row(0, 40)
+    _merge(sheet, 1, 0, 1, last_col,
+           "Each flight group's flights, with competitors in the order they compete. Everyone competes twice "
            "in their flight.", formats.note)
-    row += 2
-    headers = ["Day", "Time", "Panel", "Flight group", "Flight", "#", "Name", "Club", "Class"]
-    for col, header in enumerate(headers):
-        sheet.write(row, col, header, formats.header)
-    header_row = row
-    row += 1
 
     everyone = []
+    row = 3
     for plan in timetable.days:
-        for flight in sorted(plan.flights, key=lambda f: (f.warmup_start, f.panel.kind != TRAMPOLINE,
-                                                          f.panel.number)):
-            entries = flight.entries
-            end_row = row + len(entries) - 1
-            colour, _ = DISCIPLINE_COLOURS.get(flight.group.discipline, (BLUE, BLUE))
-            group_format = formats.get(border=1, valign="vcenter", text_wrap=True, bold=True, bg_color=colour)
-            _merge(sheet, row, 0, end_row, 0, plan.day.name, group_format)
-            _merge(sheet, row, 1, end_row, 1, f"Warm-up {clock(flight.warmup_start)}\n"
-                                              f"Competing {clock(flight.start)}-{clock(flight.end)}", group_format)
-            _merge(sheet, row, 2, end_row, 2, flight.panel.name, group_format)
-            _merge(sheet, row, 3, end_row, 3, flight.group.name, group_format)
-            _merge(sheet, row, 4, end_row, 4, f"{flight.number} of {len(flight.group.flights)}", group_format)
-            for order, entry in enumerate(entries, start=1):
-                sheet.write(row, 5, order, formats.get(border=1, align="center"))
-                sheet.write(row, 6, entry.name, formats.wrap)
-                sheet.write(row, 7, entry.club, formats.cell)
-                sheet.write(row, 8, entry.class_name, formats.cell)
+        flights = sorted(plan.flights, key=lambda f: (f.warmup_start, f.panel.kind != TRAMPOLINE, f.panel.number))
+        groups = []
+        for flight in flights:
+            if flight.group not in groups:
+                groups.append(flight.group)
+            for order, entry in enumerate(flight.entries, start=1):
                 for name in entry.names:
                     everyone.append((name, entry, plan, flight, order))
-                row += 1
-            for col in range(len(headers)):
-                sheet.write_blank(row, col, None, formats.get(top=2))
+        if not groups:
+            continue
+        _merge(sheet, row, 0, row, last_col, plan.day.name.upper(), formats.bar(TITLE, 20))
+        sheet.set_row(row, 30)
+        row += 2
+        for discipline, (section, colour) in SECTIONS.items():
+            mine = [g for g in groups if g.discipline == discipline]
+            if not mine:
+                continue
+            _merge(sheet, row, 0, row, last_col, section, formats.bar(colour, 16))
+            sheet.set_row(row, 26)
+            row += 2
+            for start in range(0, len(mine), CARDS_ACROSS):
+                bottom = row
+                for card, group in enumerate(mine[start:start + CARDS_ACROSS]):
+                    group_flights = [f for f in flights if f.group is group]
+                    bottom = max(bottom, _card(sheet, row, card * len(CARD_WIDTHS), group, group_flights, formats))
+                row = bottom + 1
             row += 1
-    sheet.freeze_panes(header_row + 1, 0)
 
     row += 1
-    sheet.write(row, 0, "Competitors A to Z", formats.heading)
+    _merge(sheet, row, 0, row, last_col, "COMPETITORS A TO Z", formats.bar(TITLE, 20))
+    sheet.set_row(row, 30)
     row += 1
     headers = ["Day", "Warm-up", "Competing", "Name", "Club", "#", "Class", "Panel", "Flight group"]
-    for col, header in enumerate(headers):
-        sheet.write(row, col, header, formats.header)
+    spans = [(0, 1), (2, 2), (3, 4), (5, 6), (7, 8), (9, 9), (10, 12), (13, 14), (15, last_col)]
+    for (first, last), header in zip(spans, headers):
+        _merge(sheet, row, first, row, last, header, formats.header)
     row += 1
     for name, entry, plan, flight, order in sorted(everyone, key=lambda e: (_sort_name(e[0]), e[1].club,
                                                                              e[2].day.name, e[3].start)):
         values = [plan.day.name, clock(flight.warmup_start), f"{clock(flight.start)}-{clock(flight.end)}", name,
                   entry.club, order, entry.class_name, flight.panel.name,
                   f"{flight.group.name}, flight {flight.number} of {len(flight.group.flights)}"]
-        for col, value in enumerate(values):
-            sheet.write(row, col, value, formats.get(border=1, align="center") if col == 5 else formats.cell)
+        for index, ((first, last), value) in enumerate(zip(spans, values)):
+            _merge(sheet, row, first, row, last, value,
+                   formats.get(border=1, align="center") if headers[index] == "#" else formats.cell)
         row += 1
+
+
+def _card(sheet, row, col, group, flights, formats):
+    """One flight group's card: its name, then each flight with its competitors. Returns the row below it."""
+    light, dark = panel_colours(flights[0].panel)
+    _merge(sheet, row, col, row, col + 2, group.name,
+           formats.get(bold=True, bg_color=light, align="center", valign="vcenter", border=1, text_wrap=True))
+    sheet.write(row + 1, col, "#", formats.get(bold=True, border=1))
+    sheet.write(row + 1, col + 1, "Name", formats.get(bold=True, border=1))
+    sheet.write(row + 1, col + 2, "Club", formats.get(bold=True, border=1))
+    row += 2
+    for flight in flights:
+        _merge(sheet, row, col, row, col + 2,
+               f"Flight {flight.number}  ·  {flight.panel.name}  ·  {clock(flight.start)}-{clock(flight.end)}",
+               formats.get(bold=True, bg_color=dark, align="center", border=1, font_size=9))
+        row += 1
+        for order, entry in enumerate(flight.entries, start=1):
+            sheet.write(row, col, order, formats.get(align="right", left=1))
+            sheet.write(row, col + 1, entry.name, formats.get(text_wrap=True))
+            sheet.write(row, col + 2, entry.club, formats.get(right=1))
+            row += 1
+        for offset in range(3):
+            sheet.write_blank(row, col + offset, None, formats.get(top=1))
+    return row

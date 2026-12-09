@@ -46,7 +46,7 @@ from .eligibility import can_fill
 from .levels import LEVEL_NAMES
 from .people import person_key
 from .settings import FEWEST_JUDGES, PANEL_ROLES, Settings
-from .timetable import clock
+from .timetable import afternoon_start, clock
 
 # Roles in the order they're filled.
 ROLE_ORDER = ("cjp", "dd", "execution", "hd", "desync", "time_of_flight", "marshal",
@@ -193,9 +193,7 @@ def _active_windows(day_plan, settings):
     last = day_plan.last_end
     if day_plan.break_start is None:
         return [(first, last)]
-    t = settings.timings
-    after = day_plan.break_start + t.break_minutes + t.after_break_warmup_minutes
-    return [(first, day_plan.break_start), (after, last)]
+    return [(first, day_plan.break_start), (afternoon_start(day_plan, settings), last)]
 
 
 def _merged(intervals):
@@ -395,6 +393,128 @@ def judging_penalty(places, settings):
     if settings.judging.goal == FEWEST_JUDGES:
         penalty += 5 * len({p.judge.key for p in places if p.judge is not None})
     return penalty
+
+
+SCOREKEEPERS = ("manual_scorekeeper", "digital_scorekeeper")
+
+
+class Staffing:
+    """
+    A quick check, while the timetable is built, that panels running at the
+    same time can all be staffed, so flights go as early as the judges allow.
+
+    For each role, the places on the panels running at once are compared with
+    the qualified judges free then (available that day and not competing).
+    Hall's rule is checked on each group's own pool: the places that only
+    judges from that pool can take must not outnumber it. A shortage a group
+    would have even on its own, such as too few Elite-Pro judges, doesn't
+    stop it running alongside others. Breaks and the exact choice of judges
+    are left to fill_day.
+    """
+
+    def __init__(self, people, settings, day_name):
+        self.settings = settings
+        judges = [p for p in people.values() if p.judging is not None and p.judging.available_on(day_name)]
+        self.judges = judges
+        self.bit = {p.key: 1 << i for i, p in enumerate(judges)}
+        self._needs = {}
+
+    def mask(self, keys):
+        result = 0
+        for key in keys:
+            result |= self.bit.get(key, 0)
+        return result
+
+    def needs(self, group):
+        """[(role, places, mask of judges who could take them)] for the group's panel."""
+        if id(group) not in self._needs:
+            needs = []
+            for role, count in group.panel.items():
+                if count:
+                    mask = self.mask(p.key for p in self.judges if p.key not in group.competitors
+                                     and can_fill(p, role, group.discipline, group.judge_level, self.settings))
+                    needs.append((role, count, mask))
+            self._needs[id(group)] = needs
+        return self._needs[id(group)]
+
+    def shortage(self, groups, free):
+        """How many places short the groups running at once are, with `free` judges."""
+        by_role = {}
+        seats, anyone = 0, 0
+        for group in groups:
+            for role, count, mask in self.needs(group):
+                mask &= free
+                by_role.setdefault(role, []).append((count, mask))
+                if role in SCOREKEEPERS:  # "Either" recorders can take both, so check them together too.
+                    by_role.setdefault("scorekeepers", []).append((count, mask))
+                seats += count
+                anyone |= mask
+        # Everyone holds one place at a time: every place against everyone who could take one.
+        short = max(0, seats - anyone.bit_count())
+        for items in by_role.values():
+            union = 0
+            for _, mask in items:
+                union |= mask
+            short += max(0, sum(c for c, _ in items) - union.bit_count())
+            for _, pool in items:
+                places = sum(c for c, mask in items if mask & ~pool == 0)
+                short += max(0, places - pool.bit_count())
+        return short
+
+    def tracker(self):
+        return _StaffingTracker(self)
+
+
+class _StaffingTracker:
+    """The panels placed so far in one timetable, for Staffing."""
+
+    def __init__(self, staffing):
+        self.staffing = staffing
+        self.everyone = (1 << len(staffing.judges)) - 1
+        self.panels = []     # (group, judges' start, judges' end)
+        self.competing = []  # (start, end, mask of judges competing)
+
+    def _window(self, intervals):
+        assembly = self.staffing.settings.judging.judge_assembly_minutes
+        return intervals[0][1] - assembly, intervals[-1][2]
+
+    def _competing(self, group, intervals):
+        return [(warmup_start, end, self.staffing.mask(key for entry in flight for key in entry.person_keys))
+                for flight, (warmup_start, _, end) in zip(group.flights, intervals)]
+
+    def fits(self, group, intervals):
+        """Whether the group's panel can be staffed at these times without leaving the others short."""
+        start, end = self._window(intervals)
+        running = [(g, s, e) for g, s, e in self.panels if s < end and start < e]
+        if not running:
+            return True
+        competing = [c for c in self.competing if c[0] < end and start < c[1]] + self._competing(group, intervals)
+        cuts = sorted({start, end} | {t for _, s, e in running for t in (s, e) if start < t < end}
+                      | {t for s, e, _ in competing for t in (s, e) if start < t < end})
+        for a, b in zip(cuts, cuts[1:]):
+            others = [g for g, s, e in running if s < b and a < e]
+            if not others:
+                continue
+            busy = 0
+            for s, e, mask in competing:
+                if s < b and a < e:
+                    busy |= mask
+            free = self.everyone & ~busy
+            shortage = self.staffing.shortage
+            if shortage(others + [group], free) > shortage(others, free) + shortage([group], free):
+                return False
+        return True
+
+    def add(self, group, intervals):
+        self.panels.append((group, *self._window(intervals)))
+        self.competing += self._competing(group, intervals)
+
+
+def day_staffing(people, settings):
+    """A function giving a day's Staffing, for the timetable to place flights with."""
+    def staffing(day):
+        return Staffing(people, settings, day.name)
+    return staffing
 
 
 def day_rater(people, settings, preferences=None):

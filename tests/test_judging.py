@@ -6,7 +6,7 @@ from test_flight_groups import EVERYTHING, entrants
 from test_people import competitor_rows, judge_row, judges
 from trampoline_scheduler.flight_groups import build_flight_groups
 from trampoline_scheduler.judging import (
-    _DayJudging, _has_break, assign_judges, day_rater, judge_rows, judging_penalty, load_preferences, panel_rows,
+    _DayJudging, _has_break, assign_judges, day_rater, day_staffing, judge_rows, judging_penalty, load_preferences, panel_rows,
 )
 from trampoline_scheduler.people import build_people, person_key
 from trampoline_scheduler.settings import (
@@ -229,3 +229,45 @@ def test_preferences_are_read_from_a_csv(tmp_path, cell, value):
 def test_a_missing_preferences_file_means_no_preferences(tmp_path):
     assert load_preferences(tmp_path / "missing.csv") == {}
     assert load_preferences(None) == {}
+
+
+def staffed_run(rows, judge_rows_, settings):
+    people, _ = build_people(competitor_rows(*rows), judges(*judge_rows_), settings)
+    groups = build_flight_groups(people, settings)
+    timetable = build_timetable(groups, settings, staffing=day_staffing(people, settings))
+    return assign_judges(timetable, people), timetable
+
+
+def test_flights_wait_for_judges_rather_than_run_short():
+    # Three judges staff one small panel. Two trampolines are free, but the
+    # second class waits until the first is done, so nothing is left empty.
+    rows = entrants("Novice Men", 8) + entrants("Novice Women", 8, start_id=50)
+    plan, timetable = staffed_run(rows, [judge(n) for n in range(3)], small_settings(trampolines=2))
+    first, second = sorted(timetable.days[0].flights, key=lambda f: f.start)
+    assert second.start - 5 >= first.end
+    assert not plan.unfilled
+
+    # Without the check, both start at once and three places are empty.
+    people, _ = build_people(competitor_rows(*rows), judges(*[judge(n) for n in range(3)]), small_settings(2))
+    timetable = build_timetable(build_flight_groups(people, small_settings(2)), small_settings(2))
+    assert len(assign_judges(timetable, people).unfilled) == 3
+
+
+def test_with_enough_judges_flights_still_run_at_once():
+    rows = entrants("Novice Men", 8) + entrants("Novice Women", 8, start_id=50)
+    plan, timetable = staffed_run(rows, [judge(n) for n in range(6)], small_settings(trampolines=2))
+    first, second = timetable.days[0].flights
+    assert first.start == second.start
+    assert not plan.unfilled
+
+
+def test_a_shortage_a_class_has_on_its_own_does_not_hold_it_back():
+    # Nobody can judge Advanced, so Advanced Men can't be fully staffed
+    # anywhere. It still runs alongside Novice Men rather than waiting.
+    rows = entrants("Novice Men", 8) + entrants("Advanced Men", 8, start_id=50)
+    novice = {"judge_chair": "Novice / 6", "judge_difficulty": "Novice / 6", "judge_form": "Novice / 6"}
+    plan, timetable = staffed_run(rows, [judge(n, **novice) for n in range(6)], small_settings(trampolines=2))
+    first, second = timetable.days[0].flights
+    assert first.start == second.start
+    assert not plan.unfilled
+    assert {p.levels_below for p in plan.places if p.group.name == "Advanced Men"} == {3}

@@ -51,6 +51,8 @@ setup_minutes = 30                # Default 30.
 general_warmup_minutes = 30       # Everyone warms up at the start of the day. Default 30.
 break_minutes = 60                # Usually 30 or 60. Default 60.
 after_break_warmup_minutes = 15   # Set to 0 for no warm-up after the break. Default 15.
+elite_walkout_minutes = 5         # On a day with Elite or Elite-Pro, they walk out straight after the
+                                  # break, then the first elite flight warms up. 0 for none. Default 5.
 setdown_minutes = 30              # Default 30.
 break_earliest = "12:00"          # The break starts between these two times,
 break_latest = "13:30"            # unless a day sets break_start.

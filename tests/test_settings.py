@@ -85,6 +85,7 @@ execution = 5
     ('[flights]\nsingle_flight_limit = 10\n', "can't be smaller than max_flight_size"),
     ('[timings]\nbreak_earliest = "12:03"\n', "5-minute mark"),
     ('[timings]\nbreak_earliest = "14:00"\n', "break_earliest must be before break_latest"),
+    ('[timings]\nelite_walkout_minutes = 7\n', "multiple of 5"),
     ('[[days]]\nname = "Saturday"\nstart = "18:00"\nend = "09:00"\n', "start must be before end"),
     ('[[days]]\nname = "Saturday"\nstart = "9am"\n', "must be a time"),
     ('[[days]]\nstart = "09:00"\n', "needs a name"),
@@ -95,6 +96,12 @@ execution = 5
 def test_unusable_settings_are_errors(tmp_path, text, message):
     with pytest.raises(SettingsError, match=message):
         load_settings(write(tmp_path, text))
+
+
+def test_the_elite_walkout_is_five_minutes_unless_changed(tmp_path):
+    assert load_settings().timings.elite_walkout_minutes == 5
+    text = "[timings]\nelite_walkout_minutes = 0\n"
+    assert load_settings(write(tmp_path, text)).timings.elite_walkout_minutes == 0
 
 
 def test_days_are_read_in_order(tmp_path):

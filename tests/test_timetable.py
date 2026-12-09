@@ -56,8 +56,12 @@ def test_flights_stay_inside_the_day_and_out_of_the_break(sample):
     for flight in plan.flights:
         assert first <= flight.warmup_start and flight.end <= last
         if plan.break_start is not None:
-            no_flights = (plan.break_start, plan.break_start + t.break_minutes + t.after_break_warmup_minutes)
-            assert not overlapping((flight.warmup_start, flight.end), no_flights)
+            # Elite flights may warm up straight after the walkout, during
+            # everyone else's warm-up after the break.
+            after = plan.break_start + t.break_minutes + t.elite_walkout_minutes
+            if flight.group.level < 5:
+                after += t.after_break_warmup_minutes
+            assert not overlapping((flight.warmup_start, flight.end), (plan.break_start, after))
 
 
 def test_a_groups_flights_run_back_to_back_on_one_panel(sample):
@@ -238,3 +242,82 @@ def test_a_day_that_finishes_before_the_break_has_no_break():
     timetable, plan = plan_for(entrants("Novice Men", 6), Settings())
     assert plan.break_start is None
     assert "Break" not in [row["Activity"] for row in timetable_rows(timetable)]
+
+
+def test_flights_get_the_preferred_time_and_spare_time_is_left_at_the_end():
+    _, plan = plan_for(SAMPLE_ROWS, with_venue())
+    assert plan.stretch == 1.25  # 2.5 minutes, not stretched to fill the day.
+    assert not plan.below_preferred
+    assert plan.last_end <= minutes_of("14:30")
+
+
+def test_the_elite_walkout_comes_straight_after_the_break_and_leads_into_the_elites():
+    timetable, plan = plan_for(SAMPLE_ROWS, with_venue())
+    t = timetable.settings.timings
+    assert plan.walkout_start == plan.break_start + t.break_minutes
+    elite = sorted((f for f in plan.flights if f.group.level >= 5), key=lambda f: f.warmup_start)
+    assert elite[0].warmup_start == plan.walkout_start + t.elite_walkout_minutes
+    assert all(f.panel.ultimate for f in elite)
+    # Elite Women, then Elite-Pro Women, on one panel.
+    assert [f.group.name for f in elite] == ["Elite Women", "Elite-Pro Women"]
+    rows = timetable_rows(timetable)
+    walkout, = [r for r in rows if r["Activity"] == "Elite Walkout"]
+    assert (walkout["Start"], walkout["End"], walkout["Panel"]) == ("13:00", "13:05", "All panels")
+    after, = [r for r in rows if r["Activity"] == "Warm-up after break"]
+    assert after["Start"] == "13:05" and after["Panel"] == "All other panels"
+
+
+def test_with_room_the_elites_compete_on_their_own():
+    timetable, plan = plan_for(SAMPLE_ROWS, with_venue())
+    others = [f for f in plan.flights if f.group.level < 5]
+    assert all(f.end <= plan.break_start for f in others)
+    assert not any(issue.startswith(("Elites", "Classes after")) for issue, _ in timetable.notes)
+
+
+def test_without_room_other_classes_run_alongside_the_elites_rather_than_after_them():
+    # Seven classes of 15 fill both trampolines before lunch, with one left over.
+    settings = Settings(venue=VenueSettings(trampolines=2, ultimates=(1,)),
+                        flights=FlightSettings(merge_small_flights=False))
+    rows = (entrants("Novice Women", 15) + entrants("Novice Men", 15, start_id=100)
+            + entrants("Intermediate Women", 15, start_id=200) + entrants("Intermediate Men", 15, start_id=300)
+            + entrants("Intervanced Women", 15, start_id=400) + entrants("Intervanced Men", 15, start_id=600)
+            + entrants("Advanced Women", 15, start_id=700) + entrants("Elite Women", 12, start_id=500)
+            + entrants("Elite-Pro Women", 10, start_id=800))
+    timetable, plan = plan_for(rows, settings)
+    assert not plan.unplaced and plan.walkout_start is not None
+    elite = [f for f in plan.flights if f.group.level >= 5]
+    assert min(f.warmup_start for f in elite) == plan.walkout_start + settings.timings.elite_walkout_minutes
+    afternoon = [f for f in plan.flights if f.group.level < 5 and f.warmup_start > plan.break_start]
+    assert afternoon and all(f.end <= max(e.end for e in elite) for f in afternoon)
+    issues = [issue for issue, _ in timetable.notes]
+    assert "Elites not on their own" in issues and "Classes after the elites" not in issues
+
+
+def test_a_day_with_no_break_has_no_walkout_and_says_so():
+    settings = Settings(days=(DaySettings(name="Friday", start="17:00", end="21:00", has_break=False),))
+    timetable, plan = plan_for(entrants("Elite Men", 6), settings)
+    assert plan.walkout_start is None
+    assert "Elite Walkout" not in [row["Activity"] for row in timetable_rows(timetable)]
+    assert any(issue == "No Elite Walkout" for issue, _ in timetable.notes)
+
+
+def test_the_walkout_can_be_turned_off():
+    settings = Settings(venue=with_venue().venue, flights=SAMPLE_SETTINGS.flights,
+                        timings=TimingSettings(elite_walkout_minutes=0))
+    timetable, plan = plan_for(SAMPLE_ROWS, settings)
+    assert plan.walkout_start is None
+    assert "Elite Walkout" not in [row["Activity"] for row in timetable_rows(timetable)]
+    assert not timetable.notes
+
+
+def test_as_a_last_resort_other_classes_carry_on_after_the_elites_and_it_is_flagged():
+    # One short elite class: the left-over class can't finish before it does.
+    settings = Settings(venue=VenueSettings(trampolines=2, ultimates=(1,)),
+                        flights=FlightSettings(merge_small_flights=False))
+    rows = (entrants("Novice Women", 15) + entrants("Novice Men", 15, start_id=100)
+            + entrants("Intermediate Women", 15, start_id=200) + entrants("Intermediate Men", 15, start_id=300)
+            + entrants("Intervanced Women", 15, start_id=400) + entrants("Intervanced Men", 15, start_id=600)
+            + entrants("Advanced Women", 15, start_id=700) + entrants("Elite Women", 12, start_id=500))
+    timetable, plan = plan_for(rows, settings)
+    assert not plan.unplaced and plan.walkout_start is not None
+    assert [issue for issue, _ in timetable.notes] == ["Classes after the elites"]

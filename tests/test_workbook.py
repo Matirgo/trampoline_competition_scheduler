@@ -20,7 +20,8 @@ def test_the_timetable_shows_every_flight_and_the_day_wide_activities(pipeline_r
     text = " ".join(sheet_text(load_workbook(pipeline_result.path("competition_workbook"))["Timetable"]))
     for flight in pipeline_result.timetable.days[0].flights:
         assert flight.group.name in text
-    for activity in ("Set-up", "General warm-up", "Break", "Set-down"):
+    for activity in ("Set-up", "General Warm-Up", "Lunch Break", "ELITE WALKOUT", "Warm-Up After Lunch",
+                     "Set-down"):
         assert activity in text
 
 

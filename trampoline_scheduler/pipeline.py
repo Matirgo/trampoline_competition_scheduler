@@ -15,7 +15,7 @@ import pandas as pd
 from .export import write_competitor_workbook
 from .flights import assign_flights
 from .flight_groups import build_flight_groups, flight_table
-from .judging import PREFERENCES_FILE, assign_judges, day_rater, judge_rows, load_preferences, panel_rows
+from .judging import PREFERENCES_FILE, assign_judges, day_rater, day_staffing, judge_rows, load_preferences, panel_rows
 from .judging_report import build_judging_report, write_judging_report
 from .load import apply_competitor_types, duplicate_rows, read_csv, read_trampoline_export, write_csv
 from .organise import organise_by_discipline
@@ -117,7 +117,8 @@ def run(data_dir="data", output_dir=None,
 
     # 11: the timetable, chosen with its judging panels in mind.
     preferences = load_preferences(preferences_file or data_dir / PREFERENCES_FILE)
-    timetable = build_timetable(groups, settings, rate=day_rater(people, settings, preferences))
+    timetable = build_timetable(groups, settings, rate=day_rater(people, settings, preferences),
+                                staffing=day_staffing(people, settings))
     write_csv(pd.DataFrame(timetable_rows(timetable)), out["timetable"])
     for plan in timetable.days:
         if plan.flights:
