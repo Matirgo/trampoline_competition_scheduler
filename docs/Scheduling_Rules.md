@@ -15,11 +15,14 @@ The rules the scheduler follows, agreed on 8 December 2026. They build on the id
 ## The Competition Day
 - A competition runs for one day, two days (Saturday and Sunday), or three (Friday evening, Saturday and Sunday).
 - Each day has a start and end time. Nobody competes during:
-  - set-up at the start of the day (default 30 minutes)
+  - set-up at the start of the day (default 30 minutes). **When set-up is needed** (agreed 10 December 2026):
+    - the first day has set-up, unless it's done the day before. Then the organisers leave it out (`setup = false`), and the day starts with the general warm-up
+    - a later day only has set-up if the trampolines were set down at the end of the day before. Usually they stay up overnight, so later days start with the general warm-up
   - the general warm-up after set-up (default 30 minutes)
   - the break (default 60 minutes, usually 30 or 60)
   - the warm-up after the break (default 15 minutes)
-  - set-down straight after the last flight (default 15 minutes, 15 to 30)
+  - set-down straight after the last flight, on the last day (default 15 minutes, 15 to 30)
+  - **Set-down between days** (agreed 10 December 2026): usually the trampolines stay up between days, so earlier days have no set-down. The organisers can ask for one after a particular day (`setdown = true` on that day), and choose how long it takes (`setdown_minutes`, 5 to 30, default the usual set-down), as it can be a smaller job. It goes straight after that day's last flight.
   - on the last day only, the medal ceremony straight after set-down (default 30 minutes, 30 to 60, `medal_ceremony_minutes`). It ends the competition, however many days it runs, and ends at the last day's end time.
 - There is one break a day, around the middle. The scheduler places it between 12:00 and 13:30 unless the organisers set a time.
 - **Elite Walkout** (added 9 December 2026): on a day with individual Elite or Elite-Pro and a break, every Elite and Elite-Pro competitor walks out straight after the break (default 5 minutes, `elite_walkout_minutes`, 0 for none). The first elite flight warms up straight after the walkout, while every other panel has its warm-up after the break. Elite and Elite-Pro usually follow each other on one panel, rarely two.
@@ -190,7 +193,7 @@ Agreed on 10 December 2026.
    The look follows the timetables organisers already use (ISTO 2026): Arial, bold labels and thick borders. Every panel has its own colour, which is used for its timetable column, its judging panels and its flights. Competing is the darker shade and warm-up the lighter one.
    1. **Timetable:** each day as a grid, with panels across and 5-minute rows down.
       - Each flight's warm-up and competing time is a block on its panel, in the panel's colour, with its times, number of competitors and minutes each.
-      - Set-up, the general warm-up, the lunch break, the Elite Walkout, the warm-up after lunch, set-down and, on the last day, the medal ceremony run across every panel.
+      - Set-up (if the day has one), the general warm-up, the lunch break, the Elite Walkout, the warm-up after lunch, set-down (if the day has one) and, on the last day, free bouncing and the medal ceremony run across every panel.
       - A trampoline kept for free bouncing is shaded.
       - Anything to check, such as a tight day, is listed at the top.
    2. **Judges:**

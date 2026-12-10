@@ -19,7 +19,7 @@ python -m trampoline_scheduler.app
 
 Your browser opens the page. Upload the two TrampOnline exports, check the days and panels, press **Make the timetable**, then download the competition workbook and the other files. Turn on **Try it with the sample data** to see it work without any files.
 
-The form covers what usually changes between competitions: the days, the trampolines and Ultimates, the DMT and tumbling panels, the break, set-down and the medal ceremony. Under **More options** are the goal, the minutes per competitor and the warm-up. Everything else comes from `config/competition.toml`.
+The form covers what usually changes between competitions: the days, the trampolines and Ultimates, the DMT and tumbling panels, the break, set-down and the medal ceremony. It asks whether the first day needs set-up, as it's sometimes done the day before. Later days only have set-up if the trampolines were set down the night before. With more than one day, it also asks whether the trampolines need setting down between days, and for how long. Under **More options** are the goal, the minutes per competitor and the warm-up. Everything else comes from `config/competition.toml`.
 
 The app runs on your computer only. Nothing is sent to a third-party server:
 - the page is only available on this computer (`localhost`)
@@ -39,10 +39,10 @@ Use `--data-dir`, `--competitors` and `--judges` to point it at another competit
 
 ### Competition Settings
 Settings that change from year to year are in `config/competition.toml`. Each setting has a comment explaining it, and anything left out uses its default:
-- `[[days]]`: each day's name, start and end time, whether it has a break and an optional fixed break time, and any classes that must run that day.
+- `[[days]]`: each day's name, start and end time, whether it has a break and an optional fixed break time, any classes that must run that day, whether the first day starts with set-up (`setup`, default true, or false when it's done the day before), and whether the trampolines are set down at the end of it before the next day (`setdown`, usually not needed), with how long that takes (`setdown_minutes`, 5 to 30).
 - `[timings]`:
   - set-up, general warm-up, break and warm-up after the break
-  - set-down (`setdown_minutes`, default 15, 15 to 30)
+  - set-down at the end of the last day (`setdown_minutes`, default 15, 15 to 30)
   - when the break may start
   - the length of the Elite Walkout (`elite_walkout_minutes`, default 5, or 0 for none)
   - the length of the medal ceremony (`medal_ceremony_minutes`, default 30, 30 to 60)
@@ -125,6 +125,8 @@ The current version of the programme is capable of doing the following operation
   - **Elite warm-up:** Elite and Elite-Pro warm up 5 minutes longer than other flights, up to 20. For example, 15 minutes becomes 20.
   - **Elites at the end of the day:** ideally every other class finishes before lunch, so the elites compete on their own. If not, other classes run alongside them, and only as a last resort do other classes carry on after them. Anything other than the elites on their own is flagged at the top of the timetable.
   - **Synchro apart:** ideally synchro doesn't run at the same time as individual trampoline. When it has to, that is flagged.
+  - **Set-up:** if the trampolines are put up the day before the competition, the organisers can leave out the first day's set-up. A later day only has set-up if the trampolines were set down the night before, so usually it starts with the general warm-up.
+  - **Set-down between days:** usually the trampolines stay up overnight, so only the last day ends with set-down. If they need setting down between particular days, such as Saturday to Sunday, the organisers can say so and choose how long it takes, as it can be a smaller job.
   - **The end of the competition:** one medal ceremony for the whole competition, at the very end of the last day. Set-down comes first, and the ceremony ends at the day's end time. If competing finishes early, flights get a bit more time first, up to 3 minutes per competitor, but only if the judging is no worse. Any time still left is free bouncing for everyone before set-down.
   - **A class across the break:** a single flight never runs across the break, but if a class doesn't fit otherwise, its flights can be split around it. For example, flight 1 runs before lunch and flight 2 straight after, on the same panel with the same judges. This is noted at the top of the timetable.
   - **When a day doesn't fit:** the scheduler tries the preferred time per competitor, then less time, and only then, as a last resort, a competitor in two overlapping flights. They compete first in one and last in the other, so their own routines don't overlap. This is flagged, as are overlapping warm-ups. Anything that still can't fit is listed as *Not placed*.
