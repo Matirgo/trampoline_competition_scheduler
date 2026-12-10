@@ -7,8 +7,14 @@ Rules (see docs/Scheduling_Rules.md):
   judge all of them. Each flight warms up on its panel straight before it
   competes.
 - Nobody competes in two places at once: a competitor's flight, warm-up
-  included, never overlaps another of their flights.
-- A flight group never runs across the break.
+  included, never overlaps another of their flights. As a last resort, once
+  less time per competitor doesn't help either, two of a competitor's flights
+  may overlap: they compete first in one and last in the other, so their own
+  routines don't overlap. Their warm-ups should be apart too; if not, that is
+  flagged as well.
+- A single flight never runs across the break. A group's flights may be split
+  around it, though it isn't preferred: the group's next flight goes first on
+  the same panel after the break, with the same judges.
 - Trampoline and synchro groups go on trampolines, DMT on DMT panels and
   tumbling on tumbling panels. Elite-Pro and Elite go on an Ultimate where
   possible, then Advanced. Lower levels go first.
@@ -57,6 +63,24 @@ LEVEL_BONUS = 0.04
 ELITE = 5
 ADVANCED = 4
 
+# Elite and Elite-Pro flights warm up this much longer than the others, but
+# never for longer than LONGEST_ELITE_WARMUP (agreed 10 December 2026).
+ELITE_EXTRA_WARMUP = 5
+LONGEST_ELITE_WARMUP = 20
+
+# On the last day, with "fewest judges", flights are given a bit more time
+# than the preferred time where the day has room for it (agreed 10 December
+# 2026), in these steps of minutes per competitor, up to MOST_STRETCH times
+# minutes_per_competitor: 3 minutes per competitor by default.
+STRETCH_STEP_MINUTES = 0.25
+MOST_STRETCH = 1.5
+
+# What it costs a plan, set against judging_penalty, for each synchro flight
+# running at the same time as an individual trampoline flight. Ideally they
+# run apart. It costs more than a class alongside the elites, and less than
+# one after them.
+SYNCHRO_ALONGSIDE = 60
+
 # What it costs a plan, set against judging_penalty, when the elites don't
 # compete on their own: for each other flight running alongside the elites,
 # and, more, for each other flight still running after them. An Execution
@@ -77,6 +101,22 @@ JUDGED_CANDIDATES = 25
 # sensible order but can get round clashes between shared competitors. The
 # seeds are fixed, so the same files always give the same timetable.
 ORDER_SEEDS = (None, 1, 2, 3, 4, 5, 6, 7, 8)
+
+# What the last resorts cost a plan, set against judging_penalty: a group
+# split around the break (allowed, but not preferred), a competitor in two
+# overlapping flights, and, more again, when their warm-ups overlap too.
+ACROSS_BREAK = 30
+TWO_PLACES = 1000
+WARMUPS_OVERLAP = 300
+
+# Ways of placing a group that clashes with another flight, in the order
+# tried: not at all, then (the last resort) sharing a competitor with their
+# warm-ups apart, then with them overlapping.
+KEEP_APART, WARMUPS_APART, WARMUPS_SHARED = None, "warm-ups apart", "warm-ups shared"
+FIRST, LAST = "first", "last"
+
+# Disciplines that ideally don't run at the same time, each with the other.
+SEPARATE_DISCIPLINES = {"TRI": "TRS", "TRS": "TRI"}
 
 
 @dataclass(frozen=True)
@@ -100,6 +140,10 @@ class ScheduledFlight:
     warmup_start: int
     start: int     # Competing starts.
     end: int
+    # Entry IDs fixed first and last in the competing order, for a competitor
+    # in two overlapping flights.
+    first_entry: int | None = None
+    last_entry: int | None = None
 
     @property
     def entries(self):
@@ -163,6 +207,18 @@ def has_walkout(day, groups, settings):
             and any(is_elite(g) for g in groups))
 
 
+def warmup_minutes(group, settings):
+    """
+    A flight's warm-up. Elite and Elite-Pro get ELITE_EXTRA_WARMUP more than
+    the others, up to LONGEST_ELITE_WARMUP: 10 minutes becomes 15, and 15
+    becomes 20.
+    """
+    minutes = settings.flights.warmup_minutes
+    if is_elite(group):
+        return max(minutes, min(minutes + ELITE_EXTRA_WARMUP, LONGEST_ELITE_WARMUP))
+    return minutes
+
+
 def competing_minutes(group, size, stretch, settings):
     """Competing time for a flight of `size` entries, on a 5-minute mark."""
     flights = settings.flights
@@ -170,14 +226,14 @@ def competing_minutes(group, size, stretch, settings):
     if stretch <= 1:
         return minimum
     per_competitor = flights.minutes_per_competitor * stretch * (1 + LEVEL_BONUS * (group_level(group) - 1))
-    longest = flights.max_flight_minutes - flights.warmup_minutes
+    longest = flights.max_flight_minutes - warmup_minutes(group, settings)
     return max(minimum, min(ceil5(size * per_competitor), longest))
 
 
 def flight_lengths(group, stretch, settings):
     """(warm-up, competing) minutes for each of the group's flights."""
-    return [(settings.flights.warmup_minutes, competing_minutes(group, len(flight), stretch, settings))
-            for flight in group.flights]
+    warmup = warmup_minutes(group, settings)
+    return [(warmup, competing_minutes(group, len(flight), stretch, settings)) for flight in group.flights]
 
 
 def venue_panels(settings):
@@ -187,11 +243,20 @@ def venue_panels(settings):
             + [Panel(TUMBLING, n) for n in range(1, venue.tumbling_panels + 1)])
 
 
+def is_last_day(day, settings):
+    """Whether `day` is the last day of the competition, which ends with the medal ceremony."""
+    return day == settings.days[-1]
+
+
 def competing_window(day, settings):
-    """First and last minute of competing in a day, ignoring the break."""
+    """
+    First and last minute of competing in a day, ignoring the break. Set-down
+    comes after the last flight, then on the last day the medal ceremony.
+    """
     t = settings.timings
+    after = t.setdown_minutes + (t.medal_ceremony_minutes if is_last_day(day, settings) else 0)
     return (minutes_of(day.start) + t.setup_minutes + t.general_warmup_minutes,
-            minutes_of(day.end) - t.setdown_minutes)
+            minutes_of(day.end) - after)
 
 
 def sessions(day, settings, break_start, walkout=False):
@@ -281,49 +346,197 @@ def _clashes(group, intervals, busy):
     for flight, (warmup_start, _, end) in zip(group.flights, intervals):
         for entry in flight:
             for key in entry.person_keys:
-                if any(warmup_start < e and s < end for s, e in busy.get(key, ())):
+                if any(warmup_start < e and s < end for s, e, _, _ in busy.get(key, ())):
                     return True
     return False
 
 
-def _earliest_start(taken, lengths, group, day_sessions, busy, staffed=None):
+def routines(start, end, size, position):
     """
-    The earliest start for a group on a panel already `taken` at some times,
-    or None. `staffed`, if given, says whether the group's panel can be
-    staffed at those times.
+    (start, end) of a competitor's two routines in a flight competing from
+    `start` to `end`, at `position` (0 for first) of `size`. Everyone does
+    their first routine in order, then their second.
+    """
+    turn = (end - start) / (2 * size)
+    half = (end - start) / 2
+    return [(start + position * turn, start + (position + 1) * turn),
+            (start + half + position * turn, start + half + (position + 1) * turn)]
+
+
+def _overlap(a, b):
+    return a[0] < b[1] and b[0] < a[1]
+
+
+def two_places_check(a, a_size, a_position, b, b_size, b_position):
+    """
+    (routines apart, warm-ups apart) for a competitor in two overlapping
+    flights, each (warm-up start, competing start, end). Warm-ups are apart
+    when the two warm-ups don't overlap and neither overlaps the competitor's
+    routines in the other flight.
+    """
+    a_routines = routines(a[1], a[2], a_size, a_position)
+    b_routines = routines(b[1], b[2], b_size, b_position)
+    apart = not any(_overlap(x, y) for x in a_routines for y in b_routines)
+    a_warmup, b_warmup = (a[0], a[1]), (b[0], b[1])
+    warmups = (not _overlap(a_warmup, b_warmup) and not any(_overlap(a_warmup, r) for r in b_routines)
+               and not any(_overlap(b_warmup, r) for r in a_routines))
+    return apart, warmups
+
+
+def _pin_free(pins, side, entry_id, size):
+    """Whether `entry_id` can be fixed at `side` of a flight already fixed as `pins` {FIRST: id, LAST: id}."""
+    other = LAST if side == FIRST else FIRST
+    if pins.get(side) not in (None, entry_id):
+        return False
+    if size == 1:
+        return pins.get(other) in (None, entry_id)
+    return pins.get(other) != entry_id
+
+
+def _two_places(group, intervals, busy, mode):
+    """
+    For the last resort: the pins that let the group run at `intervals`
+    although some of its competitors are already busy, or None.
+
+    Each such competitor may be in only one other overlapping flight. They go
+    first in one flight and last in the other, and their routines must not
+    overlap. With WARMUPS_APART their warm-ups must be apart too.
+    Returns (pins for each of the group's flights, [(other flight, its pins)]).
+    """
+    new_pins = [{} for _ in group.flights]
+    old_pins = {}  # id(ScheduledFlight) -> (flight, {FIRST: id, LAST: id})
+
+    def pins_of(flight):
+        if id(flight) not in old_pins:
+            old_pins[id(flight)] = (flight, {FIRST: flight.first_entry, LAST: flight.last_entry})
+        return old_pins[id(flight)][1]
+
+    for number, (flight, times) in enumerate(zip(group.flights, intervals)):
+        for entry in flight:
+            for key in entry.person_keys:
+                others = [(other, other_entry) for s, e, other, other_entry in busy.get(key, ())
+                          if times[0] < e and s < times[2]]
+                if not others:
+                    continue
+                if len(others) > 1:
+                    return None
+                other, other_entry = others[0]
+                other_times = (other.warmup_start, other.start, other.end)
+                other_size = len(other.entries)
+                for side, other_side in ((FIRST, LAST), (LAST, FIRST)):
+                    if not (_pin_free(new_pins[number], side, entry.entry_id, len(flight))
+                            and _pin_free(pins_of(other), other_side, other_entry, other_size)):
+                        continue
+                    position = 0 if side == FIRST else len(flight) - 1
+                    other_position = 0 if other_side == FIRST else other_size - 1
+                    apart, warmups = two_places_check(times, len(flight), position,
+                                                      other_times, other_size, other_position)
+                    if apart and (warmups or mode == WARMUPS_SHARED):
+                        new_pins[number][side] = entry.entry_id
+                        pins_of(other)[other_side] = other_entry
+                        break
+                else:
+                    return None
+    return new_pins, list(old_pins.values())
+
+
+def _fits(group, intervals, busy, staffed, mode):
+    """None if the group can't run at `intervals`, otherwise its pins, as from _two_places."""
+    if staffed and not staffed(group, intervals):
+        return None
+    if not _clashes(group, intervals, busy):
+        return [{} for _ in group.flights], []
+    if mode is KEEP_APART:
+        return None
+    return _two_places(group, intervals, busy, mode)
+
+
+def _in_the_way(taken, segments):
+    """The latest end of anything in `taken` overlapping `segments`, or None if the panel is free then."""
+    ends = [end for start, end in taken for a, b in segments if a < end and start < b]
+    return max(ends) if ends else None
+
+
+def _segments(intervals):
+    """The (start, end) stretches a panel is in use for, joining flights that run back to back."""
+    segments = []
+    for warmup_start, _, end in intervals:
+        if segments and segments[-1][1] == warmup_start:
+            segments[-1] = (segments[-1][0], end)
+        else:
+            segments.append((warmup_start, end))
+    return segments
+
+
+def _earliest_start(taken, lengths, group, day_sessions, busy, staffed=None, mode=KEEP_APART):
+    """
+    The earliest (intervals, pins) for a group's flights back to back on a
+    panel already `taken` at some times, or None. `staffed`, if given, says
+    whether the group's panel can be staffed at those times.
     """
     total = sum(w + c for w, c in lengths)
     for session_start, session_end in day_sessions:
         t = session_start
         while t + total <= session_end:
-            in_the_way = [end for start, end in taken if t < end and start < t + total]
-            if in_the_way:
-                t = max(in_the_way)
+            blocked = _in_the_way(taken, [(t, t + total)])
+            if blocked is not None:
+                t = blocked
                 continue
             intervals = _intervals(t, lengths)
-            if _clashes(group, intervals, busy) or (staffed and not staffed(group, intervals)):
+            pins = _fits(group, intervals, busy, staffed, mode)
+            if pins is None:
                 t += 5
             else:
-                return t
+                return intervals, pins
     return None
 
 
-def _best_panel(group, lengths, panels, day_sessions, taken, busy, elite_day, staffed=None):
-    """(panel, start) where the group can start soonest, steered by _penalty, or None."""
+def _split_start(taken, lengths, group, day_sessions, busy, staffed=None, mode=KEEP_APART):
+    """
+    A group's flights split around the break, as (intervals, pins), or None.
+    The first flights run before the break, ending as near it as they can, and
+    the rest go first on the same panel after it. A single flight is never
+    split, and as many flights as possible go before the break.
+    """
+    if len(day_sessions) != 2 or len(lengths) < 2:
+        return None
+    (morning_start, morning_end), (afternoon_start, afternoon_end) = day_sessions
+    for before in range(len(lengths) - 1, 0, -1):
+        morning, afternoon = lengths[:before], lengths[before:]
+        later = _intervals(afternoon_start, afternoon)
+        if later[-1][2] > afternoon_end or _in_the_way(taken, _segments(later)) is not None:
+            continue
+        t = morning_end - sum(w + c for w, c in morning)
+        while t >= morning_start:
+            intervals = _intervals(t, morning) + later
+            if _in_the_way(taken, _segments(intervals)) is None:
+                pins = _fits(group, intervals, busy, staffed, mode)
+                if pins is not None:
+                    return intervals, pins
+            t -= 5
+    return None
+
+
+def _best_panel(group, lengths, panels, day_sessions, taken, busy, elite_day, staffed=None,
+                mode=KEEP_APART, split=False):
+    """(panel, intervals, pins) where the group can start soonest, steered by _penalty, or None."""
+    find = _split_start if split else _earliest_start
     best = None
     for panel in panels:
         if panel.kind != PANEL_KIND.get(group.discipline):
             continue
-        start = _earliest_start(taken[panel], lengths, group, day_sessions, busy, staffed)
-        if start is None:
+        found = find(taken[panel], lengths, group, day_sessions, busy, staffed, mode)
+        if found is None:
             continue
-        score = (start + _penalty(group, panel, panels, elite_day), panel.number)
+        intervals, pins = found
+        score = (intervals[0][0] + _penalty(group, panel, panels, elite_day), panel.number)
         if best is None or score < best[0]:
-            best = (score, panel, start)
+            best = (score, panel, intervals, pins)
     return None if best is None else best[1:]
 
 
-def place(groups, panels, day_sessions, stretch, settings, seed=None, walkout_sessions=None, staffing=None):
+def place(groups, panels, day_sessions, stretch, settings, seed=None, walkout_sessions=None, staffing=None,
+          split=False, two_places=False, synchro_apart=False):
     """
     Place every group on a panel. Returns (flights, unplaced groups).
 
@@ -335,11 +548,19 @@ def place(groups, panels, day_sessions, stretch, settings, seed=None, walkout_se
     With `staffing` (judging.Staffing), a group only starts once the judges
     free then can staff its panel too. If it can't be staffed anywhere, it
     goes wherever it fits, and fill_day reports what's short.
+
+    A group that can't fit otherwise may, with `split`, have its flights split
+    around the break. With `two_places` (the last resort), it may then share
+    competitors with an overlapping flight, keeping their warm-ups apart if it
+    can.
+
+    With `synchro_apart`, synchro and individual trampoline groups first look
+    for a time when the other isn't running, and only then go alongside it.
     """
     tracker = staffing.tracker() if staffing else None
     staffed = tracker.fits if tracker else None
     taken = {panel: [] for panel in panels}
-    busy = {}
+    busy = {}  # person key -> [(warm-up start, end, ScheduledFlight, entry ID)]
     flights, unplaced = [], []
     if walkout_sessions:
         elites = sorted((g for g in groups if is_elite(g)), key=_order)
@@ -349,51 +570,169 @@ def place(groups, panels, day_sessions, stretch, settings, seed=None, walkout_se
     else:
         order = [(g, day_sessions) for g in placing_order(groups, seed)]
         elite_day = any(group_level(g) >= ELITE for g in groups if PANEL_KIND.get(g.discipline) == TRAMPOLINE)
+    modes = [KEEP_APART] + ([WARMUPS_APART, WARMUPS_SHARED] if two_places else [])
+    placed = {discipline: [] for discipline in SEPARATE_DISCIPLINES}  # discipline -> [(start, end)]
+
+    def apart(group, intervals):
+        other = placed[SEPARATE_DISCIPLINES[group.discipline]]
+        return not any(warmup_start < e and s < end for warmup_start, _, end in intervals for s, e in other)
+
+    def check(staff, keep_apart):
+        if not keep_apart:
+            return staff
+        return lambda g, i: apart(g, i) and (staff is None or staff(g, i))
+
     for group, group_sessions in order:
         lengths = flight_lengths(group, stretch, settings)
+        keep_apart = [True, False] if synchro_apart and group.discipline in SEPARATE_DISCIPLINES else [False]
         # Elites after the walkout even if short of judges, before anywhere else.
-        tries = [(s, check) for s in ([group_sessions] if group_sessions is day_sessions
-                                      else [group_sessions, day_sessions])
-                 for check in ([staffed, None] if staffed else [None])]
+        tries = [(s, check(staff, separate), splitting, mode)
+                 for mode in modes
+                 for s in ([group_sessions] if group_sessions is day_sessions
+                           else [group_sessions, day_sessions])
+                 for staff in ([staffed, None] if staffed else [None])
+                 for separate in keep_apart
+                 for splitting in ([False, True] if split else [False])]
         best = None
-        for try_sessions, try_staffed in tries:
-            best = _best_panel(group, lengths, panels, try_sessions, taken, busy, elite_day, try_staffed)
+        for try_sessions, try_staffed, splitting, mode in tries:
+            best = _best_panel(group, lengths, panels, try_sessions, taken, busy, elite_day, try_staffed,
+                               mode, splitting)
             if best is not None:
                 break
         if best is None:
             unplaced.append(group)
             continue
-        panel, start = best
-        intervals = _intervals(start, lengths)
+        panel, intervals, (new_pins, changed) = best
+        for other, pins in changed:
+            other.first_entry, other.last_entry = pins[FIRST], pins[LAST]
         if tracker:
             tracker.add(group, intervals)
-        for number, (flight, (warmup_start, competing_start, end)) in enumerate(
-                zip(group.flights, intervals), start=1):
-            flights.append(ScheduledFlight(group, number, panel, warmup_start, competing_start, end))
+        for number, (flight, (warmup_start, competing_start, end), pins) in enumerate(
+                zip(group.flights, intervals, new_pins), start=1):
+            scheduled = ScheduledFlight(group, number, panel, warmup_start, competing_start, end,
+                                        pins.get(FIRST), pins.get(LAST))
+            flights.append(scheduled)
             for entry in flight:
                 for key in entry.person_keys:
-                    busy.setdefault(key, []).append((warmup_start, end))
-        taken[panel].append((intervals[0][0], intervals[-1][2]))
+                    busy.setdefault(key, []).append((warmup_start, end, scheduled, entry.entry_id))
+        taken[panel] += _segments(intervals)
+        if group.discipline in placed:
+            placed[group.discipline] += [(warmup_start, end) for warmup_start, _, end in intervals]
     return flights, unplaced
+
+
+def synchro_alongside(flights):
+    """The synchro flights running at the same time as an individual trampoline flight, warm-ups included."""
+    individual = [f for f in flights if f.group.discipline == "TRI"]
+    return [f for f in flights if f.group.discipline == "TRS"
+            and any(f.warmup_start < o.end and o.warmup_start < f.end for o in individual)]
+
+
+def synchro_cost(flights):
+    """What synchro running alongside individual trampoline costs a plan."""
+    return SYNCHRO_ALONGSIDE * len(synchro_alongside(flights))
+
+
+def across_break(flights):
+    """{group: (flights before the break, flights in all)} for each group split around the break."""
+    by_group = {}
+    for flight in flights:
+        by_group.setdefault(id(flight.group), []).append(flight)
+    split = {}
+    for mine in by_group.values():
+        mine.sort(key=lambda f: f.number)
+        for before, (a, b) in enumerate(zip(mine, mine[1:]), start=1):
+            if b.warmup_start > a.end:
+                split[mine[0].group.name] = (before, len(mine))
+                break
+    return split
+
+
+def _position(flight, entry_id):
+    if flight.first_entry == entry_id:
+        return 0
+    if flight.last_entry == entry_id:
+        return len(flight.entries) - 1
+    return None
+
+
+def two_places(flights):
+    """
+    Every competitor in two overlapping flights, as (name, the flight they go
+    first in, the flight they go last in, warm-ups apart).
+    """
+    by_person, names = {}, {}
+    for flight in flights:
+        for entry in flight.entries:
+            same_length = len(entry.names) == len(entry.person_keys)
+            for index, key in enumerate(entry.person_keys):
+                by_person.setdefault(key, []).append((flight, entry))
+                names[key] = entry.names[index] if same_length else entry.name
+    found = []
+    for key, mine in by_person.items():
+        for i, (a, a_entry) in enumerate(mine):
+            for b, b_entry in mine[i + 1:]:
+                # Two entries in one merged flight, such as a synchro gymnast
+                # with two partners, aren't two places.
+                if a is b or not (a.warmup_start < b.end and b.warmup_start < a.end):
+                    continue
+                if _position(a, a_entry.entry_id) != 0:
+                    a, b = b, a
+                _, warmups = two_places_check(
+                    (a.warmup_start, a.start, a.end), len(a.entries), 0,
+                    (b.warmup_start, b.start, b.end), len(b.entries), len(b.entries) - 1)
+                found.append((names[key], a, b, warmups))
+    return found
+
+
+def last_resort_cost(flights):
+    """What a plan's last resorts cost: groups across the break, and competitors in two places."""
+    cost = ACROSS_BREAK * len(across_break(flights))
+    for *_, warmups in two_places(flights):
+        cost += TWO_PLACES + (0 if warmups else WARMUPS_OVERLAP)
+    return cost
+
+
+def apply_competing_order(flights):
+    """Put every entry fixed first or last in a flight there, keeping the others in their order."""
+    for flight in flights:
+        entries = flight.group.flights[flight.number - 1]
+        if flight.first_entry is not None:
+            entries.sort(key=lambda e: e.entry_id != flight.first_entry)
+        if flight.last_entry is not None:
+            entries.sort(key=lambda e: e.entry_id == flight.last_entry)
+
+
+def quality(flights, break_start, walkout, day, groups, rate, settings):
+    """
+    How well a timetable that fits works, lower being better: its judging (if
+    `rate` is given), how well the elites are kept on their own (elite_cost),
+    the last resorts used (last_resort_cost), and synchro alongside
+    individual trampoline (synchro_cost).
+    """
+    score = elite_cost(flights) + last_resort_cost(flights) + synchro_cost(flights)
+    if rate is not None:
+        candidate = DayPlan(day, groups, flights=flights, break_start=break_start)
+        _settle_break(candidate, walkout, settings)
+        score += rate(candidate)
+    return score
 
 
 def _best_fit(fits, day, groups, rate, settings):
     """
-    The best of the timetables that fit: (cost, break start, walkout, flights).
+    The best of the timetables that fit, each (cost, break start, walkout,
+    flights, how it was made), with its quality: (quality, fit).
 
-    By plan_cost, or, if `rate` is given, by judging and how well the elites
-    are kept on their own (elite_cost), then by plan_cost.
+    By plan_cost, or, if `rate` is given, the best JUDGED_CANDIDATES by
+    plan_cost are compared on quality first, then plan_cost.
     """
     fits = sorted(fits, key=lambda f: f[0])
     if rate is None:
-        return fits[0]
-    rated = []
-    for cost, break_start, walkout, flights in fits[:JUDGED_CANDIDATES]:
-        candidate = DayPlan(day, groups, flights=flights, break_start=break_start)
-        _settle_break(candidate, walkout, settings)
-        rated.append((rate(candidate) + elite_cost(flights), cost, break_start, walkout, flights))
-    _, cost, break_start, walkout, flights = min(rated, key=lambda r: (r[0], r[1]))
-    return cost, break_start, walkout, flights
+        best = fits[0]
+        return quality(best[3], best[1], best[2], day, groups, None, settings), best
+    rated = [(quality(fit[3], fit[1], fit[2], day, groups, rate, settings), fit)
+             for fit in fits[:JUDGED_CANDIDATES]]
+    return min(rated, key=lambda r: (r[0], r[1][0]))
 
 
 def trampoline_counts(settings):
@@ -440,10 +779,12 @@ def plan_cost(flights, break_start, panels, breaks):
     time, so the earlier everything is done the better. Every Elite or
     Elite-Pro group off an Ultimate costs an hour and every Advanced group 15
     minutes, while there is an Ultimate. A break away from the middle of the
-    allowed times costs a little, and elites not on their own cost elite_cost.
+    allowed times costs a little, elites not on their own cost elite_cost,
+    the last resorts cost last_resort_cost, and synchro alongside individual
+    trampoline costs synchro_cost.
     """
     cost = max(f.end for f in flights) + EARLY_WEIGHT * sum(f.end for f in flights) / len(flights)
-    cost += elite_cost(flights)
+    cost += elite_cost(flights) + last_resort_cost(flights) + synchro_cost(flights)
     if any(p.ultimate for p in panels):
         for flight in flights:
             if flight.panel.kind == TRAMPOLINE and not flight.panel.ultimate and flight.number == 1:
@@ -489,44 +830,90 @@ def plan_day(day, groups, settings, rate=None, staffing=None):
     else:
         passes = [[1.0]]
 
-    def attempt(chosen, stretch, seed, break_start):
+    def attempt(chosen, stretch, seed, break_start, split, two, apart=False):
         on = walkout and break_start is not None
         return place(groups, chosen, sessions(day, settings, break_start, on), stretch, settings, seed,
-                     elite_sessions(day, settings, break_start) if on else None, staff), on
+                     elite_sessions(day, settings, break_start) if on else None, staff, split, two,
+                     apart), on
 
-    for pass_number, pass_stretches in enumerate(passes):
+    # Each pass of stretches is tried without, then with, groups split around
+    # the break. Only when nothing fits does the last resort, competitors in
+    # two places at once, come in, from the preferred time down again. With
+    # both synchro and individual trampoline on the day, plans keeping them
+    # apart are made too, and the best of either kind is kept.
+    steps = [(pass_stretches, False) for pass_stretches in passes]
+    steps.append(([s for pass_stretches in passes for s in pass_stretches], True))
+    splits = [False, True] if any(b is not None for b in breaks) else [False]
+    disciplines = {g.discipline for g in groups}
+    aparts = [False, True] if set(SEPARATE_DISCIPLINES) <= disciplines else [False]
+    for pass_stretches, two in steps:
         for count in counts:
             chosen = _trampolines(panels, count) + others
             for stretch in pass_stretches:
-                fits = []
-                for seed in ORDER_SEEDS:
-                    for break_start in breaks:
-                        (flights, unplaced), on = attempt(chosen, stretch, seed, break_start)
-                        if not unplaced:
-                            cost = plan_cost(flights, break_start, chosen, breaks)
-                            fits.append((cost, break_start, on, flights))
-                if fits:
-                    _, break_start, on, flights = _best_fit(fits, day, groups, rate, settings)
-                    plan.flights, plan.break_start, plan.stretch = flights, break_start, stretch
-                    plan.trampolines_used = count if needs_trampolines else 0
-                    plan.unused_trampolines = [p for p in panels if p.kind == TRAMPOLINE and p not in chosen]
-                    plan.below_preferred = fewest and pass_number > 0
-                    _settle_break(plan, on, settings)
-                    return plan
+                for split in splits:
+                    fits = []
+                    for seed in ORDER_SEEDS:
+                        for break_start in breaks:
+                            for apart in aparts:
+                                (flights, unplaced), on = attempt(chosen, stretch, seed, break_start, split, two,
+                                                                  apart)
+                                if not unplaced:
+                                    cost = plan_cost(flights, break_start, chosen, breaks)
+                                    fits.append((cost, break_start, on, flights, (seed, split, two, apart)))
+                    if fits:
+                        score, (_, break_start, on, flights, how) = _best_fit(fits, day, groups, rate, settings)
+                        if fewest and pass_stretches is passes[0] and is_last_day(day, settings):
+                            more = _stretch_last_day(attempt, chosen, stretch, how, break_start, score,
+                                                     day, groups, rate, settings)
+                            if more is not None:
+                                stretch, flights, on = more
+                        plan.flights, plan.break_start, plan.stretch = flights, break_start, stretch
+                        plan.trampolines_used = count if needs_trampolines else 0
+                        plan.unused_trampolines = [p for p in panels if p.kind == TRAMPOLINE and p not in chosen]
+                        plan.below_preferred = fewest and stretch < passes[0][0]
+                        _settle_break(plan, on, settings)
+                        apply_competing_order(plan.flights)
+                        return plan
 
     # Nothing fits: use every panel and the minimum time, and report what's left over.
     best = None
     for seed in ORDER_SEEDS:
         for break_start in breaks:
-            (flights, unplaced), on = attempt(panels, 1.0, seed, break_start)
-            key = (len(unplaced), max((f.end for f in flights), default=0))
+            (flights, unplaced), on = attempt(panels, 1.0, seed, break_start, True, True)
+            key = (len(unplaced), last_resort_cost(flights), max((f.end for f in flights), default=0))
             if best is None or key < best[0]:
                 best = (key, break_start, on, flights, unplaced)
     _, plan.break_start, on, plan.flights, plan.unplaced = best
     plan.trampolines_used = trampolines if needs_trampolines else 0
     plan.below_preferred = fewest
     _settle_break(plan, on, settings)
+    apply_competing_order(plan.flights)
     return plan
+
+
+def _stretch_last_day(attempt, chosen, stretch, how, break_start, score, day, groups, rate, settings):
+    """
+    On the last day, give flights more time than the preferred time if the
+    day has room: (stretch, flights, walkout) for the most time that still
+    fits, or None. It must work at least as well as the plan at the
+    preferred time: no worse judging, elites, last resorts or synchro. The
+    same order, break and panels are kept, so it's quick to try.
+    """
+    per_competitor = settings.flights.minutes_per_competitor
+    most = MOST_STRETCH * per_competitor
+    minutes = stretch * per_competitor + STRETCH_STEP_MINUTES
+    longer = []
+    while minutes <= most + 1e-9:
+        longer.append(minutes / per_competitor)
+        minutes += STRETCH_STEP_MINUTES
+    seed, split, two, apart = how
+    for more in reversed(longer):
+        (flights, unplaced), on = attempt(chosen, more, seed, break_start, split, two, apart)
+        if unplaced:
+            continue
+        if quality(flights, break_start, on, day, groups, rate, settings) <= score + 1e-9:
+            return more, flights, on
+    return None
 
 
 def _settle_break(plan, walkout, settings):
@@ -627,6 +1014,8 @@ def build_timetable(groups, settings=None, rate=None, staffing=None):
                                                  f"per competitor, less than the preferred "
                                                  f"{settings.flights.preferred_minutes_per_competitor:g}"))
         timetable.notes += _elite_notes(plan, settings)
+        timetable.notes += _last_resort_notes(plan)
+        timetable.notes += _synchro_notes(plan)
         venue = settings.venue
         if (plan.flights and venue.trampolines_to_use == ALL_TRAMPOLINES and venue.free_bouncing
                 and venue.trampolines >= FREE_BOUNCING_FROM and not plan.unused_trampolines
@@ -651,8 +1040,61 @@ def day_wide_events(plan, settings):
             after += t.elite_walkout_minutes
         events.append((after, after + t.after_break_warmup_minutes, "Warm-up after break"))
     end = plan.last_end or first
+    if is_last_day(plan.day, settings) and ceremony_at_day_end(settings) and plan.flights:
+        # The ceremony ends when the day does. Time left after the last flight
+        # is free bouncing, before set-down.
+        setdown = minutes_of(plan.day.end) - t.medal_ceremony_minutes - t.setdown_minutes
+        events.append((end, setdown, "Free bouncing"))
+        end = setdown
     events.append((end, end + t.setdown_minutes, "Set-down"))
+    if is_last_day(plan.day, settings):
+        end += t.setdown_minutes
+        events.append((end, end + t.medal_ceremony_minutes, "Medal ceremony"))
     return [(s, e, a) for s, e, a in events if e > s]
+
+
+def ceremony_at_day_end(settings):
+    """
+    Whether the medal ceremony ends at the last day's end time. It does with
+    "fewest judges". With "finish earliest" it follows set-down straight away,
+    so everyone can go home sooner.
+    """
+    return settings.judging.goal == FEWEST_JUDGES
+
+
+def _flight_name(flight):
+    return (f"{flight.group.name} flight {flight.number} ({flight.panel.name}, "
+            f"{clock(flight.start)}-{clock(flight.end)})")
+
+
+def _synchro_notes(plan):
+    """(issue, detail) when synchro runs at the same time as individual trampoline."""
+    alongside = sorted({f.group.name for f in synchro_alongside(plan.flights)})
+    if not alongside:
+        return []
+    return [("Synchro alongside individual", f"{plan.day.name}: {', '.join(alongside)} run at the same time as "
+                                             "individual trampoline, as keeping them apart worked less well "
+                                             "for the judges, the elites or the length of the day")]
+
+
+def _last_resort_notes(plan):
+    """(issue, detail) for each group split around the break and each competitor in two places."""
+    day = plan.day.name
+    notes = []
+    for name, (before, total) in across_break(plan.flights).items():
+        flights = "flight 1" if before == 1 else f"flights 1 to {before}"
+        after = f"flight {total}" if before + 1 == total else f"flights {before + 1} to {total}"
+        notes.append(("Class across the break", f"{day}: {name} has {flights} before the break and {after} "
+                                                "after it, on the same panel with the same judges"))
+    for name, first, last, warmups in two_places(plan.flights):
+        notes.append(("Competitor in two places", f"{day}: {name} competes first in {_flight_name(first)} and "
+                                                  f"last in {_flight_name(last)}, which overlap. It's the only "
+                                                  "way the day fits"))
+        if not warmups:
+            notes.append(("Warm-ups overlap", f"{day}: {name} can't be at both warm-ups in full, for "
+                                              f"{first.group.name} flight {first.number} and {last.group.name} "
+                                              f"flight {last.number}"))
+    return notes
 
 
 def _elite_notes(plan, settings):

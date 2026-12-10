@@ -86,6 +86,10 @@ execution = 5
     ('[timings]\nbreak_earliest = "12:03"\n', "5-minute mark"),
     ('[timings]\nbreak_earliest = "14:00"\n', "break_earliest must be before break_latest"),
     ('[timings]\nelite_walkout_minutes = 7\n', "multiple of 5"),
+    ('[timings]\nsetdown_minutes = 10\n', "setdown_minutes must be between 15 and 30"),
+    ('[timings]\nsetdown_minutes = 35\n', "setdown_minutes must be between 15 and 30"),
+    ('[timings]\nmedal_ceremony_minutes = 25\n', "medal_ceremony_minutes must be between 30 and 60"),
+    ('[timings]\nmedal_ceremony_minutes = 65\n', "medal_ceremony_minutes must be between 30 and 60"),
     ('[[days]]\nname = "Saturday"\nstart = "18:00"\nend = "09:00"\n', "start must be before end"),
     ('[[days]]\nname = "Saturday"\nstart = "9am"\n', "must be a time"),
     ('[[days]]\nstart = "09:00"\n', "needs a name"),
@@ -96,6 +100,13 @@ execution = 5
 def test_unusable_settings_are_errors(tmp_path, text, message):
     with pytest.raises(SettingsError, match=message):
         load_settings(write(tmp_path, text))
+
+
+def test_set_down_is_15_minutes_and_the_medal_ceremony_30_unless_changed(tmp_path):
+    defaults = load_settings(write(tmp_path, ""))
+    assert (defaults.timings.setdown_minutes, defaults.timings.medal_ceremony_minutes) == (15, 30)
+    changed = load_settings(write(tmp_path, "[timings]\nsetdown_minutes = 30\nmedal_ceremony_minutes = 60\n"))
+    assert (changed.timings.setdown_minutes, changed.timings.medal_ceremony_minutes) == (30, 60)
 
 
 def test_the_elite_walkout_is_five_minutes_unless_changed(tmp_path):

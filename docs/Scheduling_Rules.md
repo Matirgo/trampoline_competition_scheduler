@@ -9,8 +9,8 @@ The rules the scheduler follows, agreed on 8 December 2026. They build on the id
 - a first timetable (`11_Timetable.csv`)
 - the judging panels (`12_Judging_Panels.csv`) and the judges each day (`13_Judges.csv`)
 - the competition workbook (`14_Competition_Workbook.xlsx`)
-
-Still to do: letting a competitor be in two places at once as a last resort, and running a class's flights across the break.
+- the medal count (`15_Medals.csv`)
+- a class's flights across the break, and the last resort of a competitor in two places at once (10 December 2026)
 
 ## The Competition Day
 - A competition runs for one day, two days (Saturday and Sunday), or three (Friday evening, Saturday and Sunday).
@@ -19,7 +19,8 @@ Still to do: letting a competitor be in two places at once as a last resort, and
   - the general warm-up after set-up (default 30 minutes)
   - the break (default 60 minutes, usually 30 or 60)
   - the warm-up after the break (default 15 minutes)
-  - set-down at the end of the day (default 30 minutes)
+  - set-down straight after the last flight (default 15 minutes, 15 to 30)
+  - on the last day only, the medal ceremony straight after set-down (default 30 minutes, 30 to 60, `medal_ceremony_minutes`). It ends the competition, however many days it runs, and ends at the last day's end time.
 - There is one break a day, around the middle. The scheduler places it between 12:00 and 13:30 unless the organisers set a time.
 - **Elite Walkout** (added 9 December 2026): on a day with individual Elite or Elite-Pro and a break, every Elite and Elite-Pro competitor walks out straight after the break (default 5 minutes, `elite_walkout_minutes`, 0 for none). The first elite flight warms up straight after the walkout, while every other panel has its warm-up after the break. Elite and Elite-Pro usually follow each other on one panel, rarely two.
   - A day with elites but no break, such as a Friday evening, has no walkout, and that is flagged.
@@ -27,6 +28,8 @@ Still to do: letting a competitor be in two places at once as a last resort, and
 - A day can have no break, such as a Friday evening. It then has no warm-up after the break either.
 - Every time on the timetable is on a 5-minute mark (10:00, 10:05, 10:10 and so on). Clean times matter more than squeezing every minute.
 - **As early as possible:** delays are common, so everything goes as early in the day as the judges allow, and spare time is left at the end of the day.
+- **The end of the last day** (agreed 10 December 2026, with "fewest judges"): the medal ceremony ends at the day's end time, straight after set-down. If competing finishes early, flights get a bit more time first, up to 3 minutes per competitor, as long as the judging, the elites, the last resorts and synchro work at least as well as at the preferred time. Any time still left after the last flight is free bouncing on every panel, before set-down. With "finish earliest", set-down and the ceremony follow the last flight straight away.
+- **Synchro apart from individual trampoline** (agreed 10 December 2026): ideally no synchro flight runs, warm-up included, while an individual trampoline flight is running. Plans keeping them apart are tried alongside the others, and one running them together only wins when it works better for the judges, the elites or the day. That is flagged.
 
 ## Panels
 - There are usually 1 to 5 trampoline panels. DMT and tumbling each have their own panels, running alongside the trampolines, if the competition has them at all.
@@ -59,14 +62,19 @@ Still to do: letting a competitor be in two places at once as a last resort, and
 - **"Finish earliest":** flights get `minutes_per_competitor` and the plan that finishes first is kept.
 - **Ultimates:** in both cases, Elite and Elite-Pro off an Ultimate counts against a plan, as does Advanced, but less. On a day with Elite or Elite-Pro, lower levels keep off the Ultimates.
 - **Breaks:** a day whose flights all finish before the break has no break.
-- **Not yet built:**
-  - letting a competitor be in two places at once as a last resort; for now, what doesn't fit is reported
-  - running a group's flights across the break
+- **A class across the break** (agreed 10 December 2026): a single flight never runs across the break, but a class's flights may be split around it, for example flight 1 before the break and flight 2 after. It's allowed but not preferred, so it's only used when the class doesn't fit otherwise. The flights before the break end as close to it as they can, and the class's next flight goes first on the same panel after the break, with the same judges. Each split is noted at the top of the timetable.
+- **When a day doesn't fit,** the scheduler tries, in order:
+  1. the preferred time per competitor
+  2. less time per competitor, reported as a tight day
+  3. the last resort: a competitor in two places at once (see Timetable Rules)
+
+  At each step it tries without splitting a class around the break before splitting one. Anything that still can't fit is reported as *Not placed*.
 
 ## Flight Timing
 - Each flight has its own warm-up straight before it competes, on its own trampoline (default 15 minutes, usually 10 to 20). That trampoline is not free for anything else at the time.
+- **Elite warm-up** (agreed 10 December 2026): Elite and Elite-Pro flights warm up 5 minutes longer than the others, up to 20 minutes: 10 becomes 15, and 15 becomes 20. The hour a flight may take includes it.
 - Competing time is about 2 minutes per competitor, covering both routines, rounded up to the next 5 minutes.
-- Flights get the preferred time per competitor, and each level above Novice 4% more again, so Elite-Pro gets 20% more than Novice. Spare time is not used to stretch flights; it is left at the end of the day for delays. When panels are tight, flights get less.
+- Flights get the preferred time per competitor, and each level above Novice 4% more again, so Elite-Pro gets 20% more than Novice. Spare time is not used to stretch flights; it is left at the end of the day for delays, except on the last day (see The Competition Day). When panels are tight, flights get less.
 - A flight takes at most an hour, warm-up included.
 - Fitting everything into the day comes first. Anything that can't fit is reported.
 
@@ -74,6 +82,7 @@ Still to do: letting a competitor be in two places at once as a last resort, and
 **Must**
 - Everything fits in the day.
 - Nobody competes in two places at once, including both synchro partners.
+- **Synchro gymnasts in two entries** (agreed 10 December 2026): a gymnast may be in the same synchro level twice, with different partners. Being in two different levels is rare, and they should be at most one level apart. Levels further apart are flagged in `08_Match_Report.csv` for the organisers to decide on, but not blocked.
 
 **Should, where possible**
 - Elite-Pro and Elite on an Ultimate, then Advanced.
@@ -81,6 +90,11 @@ Still to do: letting a competitor be in two places at once as a last resort, and
 - Someone who competes and then judges goes first in their flight, so they're free sooner.
 
 **Last resort, flagged when used:** a competitor in two places that overlap, such as flight 1 of one class and flight 3 of another, starting at the same time. They compete first in one flight and last in the other, so their own routines don't overlap. They should also be free for both warm-ups. If they can't be, that is flagged too.
+- It's only used once less time per competitor doesn't fit the day either.
+- Everyone does their first routine in order, then their second, so the scheduler works out when each of the competitor's four routines happens and checks that none of them overlap.
+- **Warm-ups** (agreed 10 December 2026): the two warm-ups shouldn't overlap, and the competitor shouldn't be competing in one flight while the other warms up. The scheduler tries for that first. If it can't be done, the warm-ups overlap and that is flagged too.
+- A competitor can be in two places with only one other flight at a time, and each flight has only one competitor fixed first and one fixed last. Two entries in the same merged flight, such as a synchro gymnast with a partner in each of two levels, aren't two places.
+- They stay first and last even when other competitors are moved to the front because they judge later.
 
 ### Days
 - The scheduler chooses each class's day, unless the organisers fix a class to a day.
@@ -158,6 +172,14 @@ Still to do: letting a competitor be in two places at once as a last resort, and
 ### Paid lunch
 Everyone on a panel gets the same paid lunch, however much they judged. `13_Judges.csv` has one row per judge per day, so the rows for a day are that day's paid lunches. The count is also shown when the scheduler runs.
 
+## Medals
+Agreed on 10 December 2026.
+- Each class gives at most one gold, one silver and one bronze. A class with only two entries gives gold and silver, and a class with one gives gold.
+- A class is its own medal group even when it is merged into a flight with other classes. For example, if Novice Men, Novice Women, Intermediate Men and Intermediate Women, with three each, were merged into one flight, they would still need 12 medals.
+- Guests don't count. They don't take a medal, and a class of two members and a guest gives gold and silver only.
+- A synchro pair needs a medal for each gymnast, so every synchro place needs two medals.
+- **Ceremony** (agreed 10 December 2026): one medal ceremony for the whole competition, at the very end of the last day, straight after set-down, ending at the day's end time. It takes 30 to 60 minutes (default 30), and the last day keeps room for it.
+
 ## Outputs
 1. **"Do we have enough judges?" report** (`09_Judging_Report.xlsx`), a separate file written before scheduling:
    - **Summary:** headline counts and any shortages.
@@ -168,7 +190,7 @@ Everyone on a panel gets the same paid lunch, however much they judged. `13_Judg
    The look follows the timetables organisers already use (ISTO 2026): Arial, bold labels and thick borders. Every panel has its own colour, which is used for its timetable column, its judging panels and its flights. Competing is the darker shade and warm-up the lighter one.
    1. **Timetable:** each day as a grid, with panels across and 5-minute rows down.
       - Each flight's warm-up and competing time is a block on its panel, in the panel's colour, with its times, number of competitors and minutes each.
-      - Set-up, the general warm-up, the lunch break, the Elite Walkout, the warm-up after lunch and set-down run across every panel.
+      - Set-up, the general warm-up, the lunch break, the Elite Walkout, the warm-up after lunch, set-down and, on the last day, the medal ceremony run across every panel.
       - A trampoline kept for free bouncing is shaded.
       - Anything to check, such as a tight day, is listed at the top.
    2. **Judges:**
@@ -179,3 +201,4 @@ Everyone on a panel gets the same paid lunch, however much they judged. `13_Judg
    3. **Competitors:**
       - a card for every flight group, by day and discipline, with each flight's panel and times and its competitors in competing order
       - every competitor A to Z, with their day, warm-up and competing times, panel and place in the order
+   4. **Medals:** the medal ceremony's time, the medals to order for each day, then each day's classes by discipline, with their entries, guests and the gold, silver and bronze each needs.

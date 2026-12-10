@@ -11,9 +11,9 @@ def sheet_text(sheet):
     return [str(cell.value) for row in sheet.iter_rows() for cell in row if cell.value is not None]
 
 
-def test_the_sheets_are_timetable_judges_then_competitors(pipeline_result):
+def test_the_sheets_are_timetable_judges_competitors_then_medals(pipeline_result):
     workbook = load_workbook(pipeline_result.path("competition_workbook"))
-    assert workbook.sheetnames == ["Timetable", "Judges", "Competitors"]
+    assert workbook.sheetnames == ["Timetable", "Judges", "Competitors", "Medals"]
 
 
 def test_the_timetable_shows_every_flight_and_the_day_wide_activities(pipeline_result):
@@ -21,7 +21,7 @@ def test_the_timetable_shows_every_flight_and_the_day_wide_activities(pipeline_r
     for flight in pipeline_result.timetable.days[0].flights:
         assert flight.group.name in text
     for activity in ("Set-up", "General Warm-Up", "Lunch Break", "ELITE WALKOUT", "Warm-Up After Lunch",
-                     "Set-down"):
+                     "Set-down", "MEDAL CEREMONY"):
         assert activity in text
 
 
@@ -32,6 +32,11 @@ def test_the_judges_sheet_shows_the_lunch_count_and_what_to_check(pipeline_resul
     below = [p for p in pipeline_result.judging.places if p.judge and p.levels_below]
     if below:
         assert any(t.startswith(f"{len(below)} place") and "below the level needed" in t for t in text)
+
+
+def test_the_medals_sheet_gives_the_ceremony_time(pipeline_result):
+    text = sheet_text(load_workbook(pipeline_result.path("competition_workbook"))["Medals"])
+    assert "Saturday 17:30 - 18:00, straight after set-down" in text
 
 
 def test_every_competitor_appears_in_the_a_to_z_list(pipeline_result):

@@ -1,0 +1,26 @@
+﻿Day,Discipline,Class,Flight Group,Entries,Guests,Places With Medals,Medals per Place,Gold,Silver,Bronze,Total
+Saturday,TRI,Novice Men,Novice Men,9,0,3,1,1,1,1,3
+Saturday,TRI,Novice Women,Novice Women,8,0,3,1,1,1,1,3
+Saturday,TRI,Intermediate Men,Intermediate Men,6,0,3,1,1,1,1,3
+Saturday,TRI,Intermediate Women,Intermediate Women,9,1,3,1,1,1,1,3
+Saturday,TRI,Intervanced Men,Intervanced Men + Intervanced Women,3,0,3,1,1,1,1,3
+Saturday,TRI,Intervanced Women,Intervanced Men + Intervanced Women,8,1,3,1,1,1,1,3
+Saturday,TRI,Advanced Men,Advanced Men + Advanced Women,3,0,3,1,1,1,1,3
+Saturday,TRI,Advanced Women,Advanced Men + Advanced Women,4,0,3,1,1,1,1,3
+Saturday,TRI,Elite Men,Elite Men + Elite Women,5,0,3,1,1,1,1,3
+Saturday,TRI,Elite Women,Elite Men + Elite Women,5,0,3,1,1,1,1,3
+Saturday,TRI,Elite-Pro Men,Elite-Pro Men + Elite-Pro Women,2,1,1,1,1,0,0,1
+Saturday,TRI,Elite-Pro Women,Elite-Pro Men + Elite-Pro Women,3,0,3,1,1,1,1,3
+Saturday,TRS,Synchro Level 1,Synchro Level 1 + Synchro Level 2,8,0,3,2,2,2,2,6
+Saturday,TRS,Synchro Level 2,Synchro Level 1 + Synchro Level 2,3,1,2,2,2,2,0,4
+Saturday,TRS,Synchro Level 3,Synchro Level 3,4,1,3,2,2,2,2,6
+Saturday,DMT,DMT Level 1,DMT Level 1 + DMT Level 2,3,0,3,1,1,1,1,3
+Saturday,DMT,DMT Level 2,DMT Level 1 + DMT Level 2,4,0,3,1,1,1,1,3
+Saturday,DMT,DMT Level 3,DMT Level 3,2,0,2,1,1,1,0,2
+Saturday,DMT,DMT Level 4,DMT Level 4 + DMT Level 5,2,0,2,1,1,1,0,2
+Saturday,DMT,DMT Level 5,DMT Level 4 + DMT Level 5,4,0,3,1,1,1,1,3
+Saturday,DMT,DMT Level 6,DMT Level 6,5,0,3,1,1,1,1,3
+Saturday,TUM,Tumbling Level 1,Tumbling Level 1 + Tumbling Level 2,7,0,3,1,1,1,1,3
+Saturday,TUM,Tumbling Level 2,Tumbling Level 1 + Tumbling Level 2,5,0,3,1,1,1,1,3
+Saturday,TUM,Tumbling Level 3,Tumbling Level 3 + Tumbling Level 4,2,0,2,1,1,1,0,2
+Saturday,TUM,Tumbling Level 4,Tumbling Level 3 + Tumbling Level 4,3,1,2,1,1,1,0,2

@@ -173,7 +173,9 @@ class TimingSettings:
     # On a day with Elite or Elite-Pro and a break, every Elite and Elite-Pro
     # competitor walks out straight after the break. 0 for no walkout.
     elite_walkout_minutes: int = 5
-    setdown_minutes: int = 30
+    setdown_minutes: int = 15  # 15 to 30.
+    # The medal ceremony, straight after set-down at the end of the last day.
+    medal_ceremony_minutes: int = 30  # 30 to 60.
     # When the scheduler places the break, it starts between these times.
     break_earliest: str = "12:00"
     break_latest: str = "13:30"
@@ -245,7 +247,24 @@ def load_settings(path=None):
 
     with open(path, "rb") as file:
         data = tomllib.load(file)
+    return settings_from_data(data)
 
+
+def read_settings_data(path=None):
+    """The settings file as a dict, before checking: config/competition.toml unless `path` is given."""
+    path = path or DEFAULT_SETTINGS_FILE
+    if not Path(path).exists():
+        return {}
+    with open(path, "rb") as file:
+        return tomllib.load(file)
+
+
+def settings_from_data(data):
+    """
+    Settings from a dict laid out like the settings file, such as one the
+    app builds from its form. Raises SettingsError for a value that can't be
+    used, just as load_settings does.
+    """
     settings = Settings(
         judging=_judging(data.get("judging", {})),
         flights=_flights(data.get("flights", {})),
@@ -376,13 +395,21 @@ def _flights(data):
                           preferred_minutes_per_competitor=float(preferred), **values)
 
 
+# Lengths that must stay within agreed limits, in minutes.
+TIMING_RANGES = {"setdown_minutes": (15, 30), "medal_ceremony_minutes": (30, 60)}
+
+
 def _timings(data):
     defaults = TimingSettings()
     values = {}
     for name in ("setup_minutes", "general_warmup_minutes", "break_minutes",
-                 "after_break_warmup_minutes", "elite_walkout_minutes", "setdown_minutes"):
+                 "after_break_warmup_minutes", "elite_walkout_minutes", "setdown_minutes",
+                 "medal_ceremony_minutes"):
         values[name] = _whole_number(data.get(name, getattr(defaults, name)), f"timings.{name}")
         _five_minutes(values[name], f"timings.{name}")
+    for name, (low, high) in TIMING_RANGES.items():
+        if not low <= values[name] <= high:
+            raise SettingsError(f"[timings] {name} must be between {low} and {high} minutes, not {values[name]}")
     for name in ("break_earliest", "break_latest"):
         values[name] = _clock(data.get(name, getattr(defaults, name)), f"timings.{name}")
     if minutes_of(values["break_earliest"]) > minutes_of(values["break_latest"]):
@@ -446,19 +473,26 @@ def _venue(data):
 
 
 def _check_days_fit(settings):
-    """Each day must have room for set-up, warm-up, the break and set-down."""
+    """Each day must have room for set-up, warm-up, the break, set-down and, on the last day, the medals."""
     for day in settings.days:
         length = minutes_of(day.end) - minutes_of(day.start)
-        fixed = non_competing_minutes(settings.timings, day)
+        last = day == settings.days[-1]
+        fixed = non_competing_minutes(settings.timings, day, last_day=last)
         if length <= fixed:
+            ceremony = " and the medal ceremony" if last else ""
             raise SettingsError(
-                f"{day.name} is {length} minutes long, but set-up, warm-ups, the break and "
-                f"set-down take {fixed} minutes, which leaves no time to compete")
+                f"{day.name} is {length} minutes long, but set-up, warm-ups, the break, "
+                f"set-down{ceremony} take {fixed} minutes, which leaves no time to compete")
 
 
-def non_competing_minutes(timings, day):
-    """Minutes of a day with no competing: set-up, warm-ups, the break (if any) and set-down."""
+def non_competing_minutes(timings, day, last_day=False):
+    """
+    Minutes of a day with no competing: set-up, warm-ups, the break (if any),
+    set-down and, on the last day of the competition, the medal ceremony.
+    """
     minutes = timings.setup_minutes + timings.general_warmup_minutes + timings.setdown_minutes
+    if last_day:
+        minutes += timings.medal_ceremony_minutes
     if day.has_break:
         minutes += timings.break_minutes + timings.after_break_warmup_minutes
     return minutes
