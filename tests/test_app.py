@@ -42,6 +42,35 @@ def test_the_form_changes_only_what_it_shows():
     assert base == {"timings": {"setup_minutes": 45}, "judging": {"judge_breaks": False}}  # Not changed.
 
 
+TWO_DAYS = [{"name": "Saturday", "start": "09:00", "end": "18:00", "has_break": True},
+            {"name": "Sunday", "start": "09:00", "end": "17:00", "has_break": True}]
+
+
+def test_by_default_the_form_sets_down_only_after_the_last_day():
+    settings = settings_from_form(form_defaults() | {"days": TWO_DAYS})
+    assert [d.setdown for d in settings.days] == [False, False]
+
+
+def test_the_form_can_set_down_between_days_for_less_time():
+    form = form_defaults() | {"days": TWO_DAYS, "between_days": {"Saturday": 10}}
+    saturday, sunday = settings_from_form(form).days
+    assert saturday.setdown and saturday.setdown_minutes == 10
+    assert not sunday.setdown  # The last day's set-down is [timings] setdown_minutes.
+
+
+def test_the_form_reads_set_downs_between_days_from_the_settings_file():
+    base = {"timings": {"setdown_minutes": 20},
+            "days": [dict(TWO_DAYS[0], setdown=True), dict(TWO_DAYS[1])]}
+    assert form_defaults(base)["between_days"] == {"Saturday": 20}
+
+
+def test_the_form_keeps_what_the_settings_file_says_about_a_day():
+    base = {"days": [dict(TWO_DAYS[0], break_start="12:30", classes=["Elite Men"])]}
+    form = form_defaults(base)
+    [saturday] = settings_from_form(form, base).days
+    assert saturday.break_start == "12:30" and saturday.classes == ("Elite Men",)
+
+
 def test_a_bad_time_on_the_form_is_a_clear_error():
     form = form_defaults() | {"days": [{"name": "Saturday", "start": "9am", "end": "18:00", "has_break": True}]}
     with pytest.raises(SettingsError, match="must be a time"):

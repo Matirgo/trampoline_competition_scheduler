@@ -195,6 +195,16 @@ class DaySettings:
     break_start: str | None = None
     # ClassNames that must run on this day.
     classes: tuple = ()
+    # Whether the first day starts with set-up. False when it was done the day
+    # before, so the day starts with the general warm-up. Later days don't use
+    # it: they only have set-up when the day before ended with set-down.
+    setup: bool = True
+    # Whether the trampolines are set down at the end of this day, before the
+    # next. Usually they aren't. The last day always ends with set-down.
+    setdown: bool = False
+    # How long that set-down takes, or None for [timings] setdown_minutes.
+    # It can be a smaller job than the set-down at the end of the competition.
+    setdown_minutes: int | None = None
 
 
 @dataclass(frozen=True)
@@ -397,6 +407,8 @@ def _flights(data):
 
 # Lengths that must stay within agreed limits, in minutes.
 TIMING_RANGES = {"setdown_minutes": (15, 30), "medal_ceremony_minutes": (30, 60)}
+# A set-down between days can be a smaller job (agreed 10 December 2026).
+BETWEEN_DAYS_SETDOWN = (5, 30)
 
 
 def _timings(data):
@@ -435,6 +447,7 @@ def _days(data):
         break_start = day.get("break_start")
         if not has_break and break_start not in (None, ""):
             raise SettingsError(f"[[days]] {day['name']}: has_break is false, so leave out break_start")
+        setdown, setdown_minutes = _between_days_setdown(day, where, last=number == len(data))
         days.append(DaySettings(
             name=str(day["name"]).strip(),
             start=start,
@@ -442,11 +455,78 @@ def _days(data):
             has_break=has_break,
             break_start=None if break_start in (None, "") else _clock(break_start, f"{where}.break_start"),
             classes=tuple(str(c).strip() for c in day.get("classes", [])),
+            setdown=setdown,
+            setdown_minutes=setdown_minutes,
+            setup=_first_day_setup(day, where, first=number == 1),
         ))
     names = [day.name.casefold() for day in days]
     if len(set(names)) != len(names):
         raise SettingsError("[[days]] each day needs a different name")
     return tuple(days)
+
+
+def _between_days_setdown(day, where, last):
+    """(setdown, setdown_minutes) for a day: whether the trampolines are set down before the next day."""
+    if last:
+        if "setdown" in day or "setdown_minutes" in day:
+            raise SettingsError(f"[[days]] {day['name']}: the last day always ends with set-down, so leave out "
+                                "setdown here. Its length is [timings] setdown_minutes")
+        return False, None
+    setdown = _bool(day.get("setdown", False), f"{where}.setdown")
+    minutes = day.get("setdown_minutes")
+    if minutes is None:
+        return setdown, None
+    if not setdown:
+        raise SettingsError(f"[[days]] {day['name']}: setdown_minutes is only used with setdown = true")
+    minutes = _whole_number(minutes, f"{where}.setdown_minutes")
+    _five_minutes(minutes, f"{where}.setdown_minutes")
+    low, high = BETWEEN_DAYS_SETDOWN
+    if not low <= minutes <= high:
+        raise SettingsError(f"[[days]] {day['name']}: setdown_minutes must be between {low} and {high}, "
+                            f"not {minutes}")
+    return setdown, minutes
+
+
+def _first_day_setup(day, where, first):
+    """Whether a day's `setup` setting says it starts with set-up. Only the first day has the setting."""
+    if not first:
+        if "setup" in day:
+            raise SettingsError(f"[[days]] {day['name']}: leave out setup here. A day after the first only has "
+                                "set-up when the day before ends with set-down (setdown = true on that day)")
+        return True
+    return _bool(day.get("setup", True), f"{where}.setup")
+
+
+def needs_setup(day, previous=None):
+    """
+    Whether `day` starts with set-up. The first day does unless it was done
+    the day before. A later day only does if the trampolines were set down at
+    the end of the day before, `previous`.
+    """
+    return day.setup if previous is None else previous.setdown
+
+
+def setup_minutes(timings, day, previous=None):
+    """How long set-up takes at the start of `day`, after `previous` (None for the first day)."""
+    return timings.setup_minutes if needs_setup(day, previous) else 0
+
+
+def previous_day(day, days):
+    """The day before `day` in `days`, or None for the first day."""
+    index = list(days).index(day)
+    return days[index - 1] if index else None
+
+
+def setdown_minutes(timings, day, last_day=False):
+    """
+    How long set-down takes at the end of `day`. The last day always ends with
+    set-down. Other days only do if the organisers say so, which is unusual.
+    """
+    if last_day:
+        return timings.setdown_minutes
+    if not day.setdown:
+        return 0
+    return timings.setdown_minutes if day.setdown_minutes is None else day.setdown_minutes
 
 
 def _venue(data):
@@ -477,20 +557,23 @@ def _check_days_fit(settings):
     for day in settings.days:
         length = minutes_of(day.end) - minutes_of(day.start)
         last = day == settings.days[-1]
-        fixed = non_competing_minutes(settings.timings, day, last_day=last)
+        fixed = non_competing_minutes(settings.timings, day, last_day=last,
+                                      previous=previous_day(day, settings.days))
         if length <= fixed:
-            ceremony = " and the medal ceremony" if last else ""
+            ceremony = ", set-down and the medal ceremony" if last else (", set-down" if day.setdown else "")
             raise SettingsError(
-                f"{day.name} is {length} minutes long, but set-up, warm-ups, the break, "
-                f"set-down{ceremony} take {fixed} minutes, which leaves no time to compete")
+                f"{day.name} is {length} minutes long, but set-up, warm-ups, the break{ceremony} "
+                f"take {fixed} minutes, which leaves no time to compete")
 
 
-def non_competing_minutes(timings, day, last_day=False):
+def non_competing_minutes(timings, day, last_day=False, previous=None):
     """
-    Minutes of a day with no competing: set-up, warm-ups, the break (if any),
-    set-down and, on the last day of the competition, the medal ceremony.
+    Minutes of a day with no competing: set-up (if any), warm-ups, the break (if any),
+    set-down (if any) and, on the last day of the competition, the medal
+    ceremony. `previous` is the day before, which decides a later day's set-up.
     """
-    minutes = timings.setup_minutes + timings.general_warmup_minutes + timings.setdown_minutes
+    minutes = (setup_minutes(timings, day, previous) + timings.general_warmup_minutes
+               + setdown_minutes(timings, day, last_day))
     if last_day:
         minutes += timings.medal_ceremony_minutes
     if day.has_break:

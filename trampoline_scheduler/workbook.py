@@ -156,6 +156,20 @@ def _column_runs(columns, taken):
     return runs
 
 
+def _gaps(start, end, busy):
+    """The parts of start to end that none of the `busy` (start, end) stretches cover."""
+    gaps, cursor = [], start
+    for s, e in sorted(busy):
+        if e <= cursor or s >= end:
+            continue
+        if s > cursor:
+            gaps.append((cursor, s))
+        cursor = max(cursor, e)
+    if cursor < end:
+        gaps.append((cursor, end))
+    return gaps
+
+
 ROW_POINTS = 16  # The height of a 5-minute row.
 
 
@@ -194,7 +208,9 @@ def _timetable_sheet(book, timetable, formats):
             continue
         day_start = minutes_of(plan.day.start)
         events = day_wide_events(plan, settings)
-        day_end = max(e for _, e, _ in events)
+        # The day ends with its last flight or day-wide block, whichever is
+        # later. A day with no set-down ends with its last flight.
+        day_end = max([e for _, e, _ in events] + [f.end for f in plan.flights])
         _merge(sheet, row, 1, row, columns, f"{plan.day.name} ({clock(day_start)} - {clock(day_end)})",
                formats.bar(DAY_COLOURS[index % len(DAY_COLOURS)], 24, border=2))
         sheet.set_row(row, 36)
@@ -227,11 +243,13 @@ def _timetable_sheet(book, timetable, formats):
 
         if plan.flights:
             first, last = min(f.warmup_start for f in plan.flights), plan.last_end
+            # Around the day-wide blocks, such as the lunch break, which run across it.
             for panel in plan.unused_trampolines:
                 col = panels.index(panel) + 1
-                _merge(sheet, row_of(first), col, row_of(last) - 1, col, "Free bouncing",
-                       formats.get(pattern=8, bg_color="#F2F2F2", fg_color="#F2F2F2", align="center",
-                                   valign="vcenter", font_color="#7F7F7F", border=1, font_size=14))
+                for start, end in _gaps(first, last, [(s, e) for s, e, _ in events]):
+                    _merge(sheet, row_of(start), col, row_of(end) - 1, col, "Free bouncing",
+                           formats.get(pattern=8, bg_color="#F2F2F2", fg_color="#F2F2F2", align="center",
+                                       valign="vcenter", font_color="#7F7F7F", border=1, font_size=14))
 
         for flight in plan.flights:
             col = panels.index(flight.panel) + 1

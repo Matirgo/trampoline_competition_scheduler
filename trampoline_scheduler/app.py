@@ -70,6 +70,27 @@ def page():
             "has_break": st.column_config.CheckboxColumn("Lunch break", help="Off for a Friday evening."),
         })
 
+    named = [str(d.get("name") or "").strip() for d in days if str(d.get("name") or "").strip()]
+    first_day_setup = st.checkbox(
+        f"Set-up at the start of {named[0] if named else 'the first day'}", value=defaults["first_day_setup"],
+        help="Untick if the trampolines are put up the day before, so the day starts with the general warm-up.")
+    between_days = {}
+    if len(named) > 1:
+        needed = st.toggle("The trampolines need setting down between days", value=bool(defaults["between_days"]),
+                           help="Usually not needed. The last day always ends with set-down.")
+        if needed:
+            for today, tomorrow in zip(named, named[1:]):
+                left, right = st.columns([2, 3])
+                chosen = left.checkbox(f"{today} to {tomorrow}", value=today in defaults["between_days"],
+                                       key=f"setdown_{today}",
+                                       help=f"{tomorrow} then starts with set-up. Otherwise it starts with "
+                                            "the general warm-up, as the trampolines stay up.")
+                if chosen:
+                    between_days[today] = right.select_slider(
+                        f"Set-down after {today} (min)", options=[5, 10, 15, 20, 25, 30], key=f"minutes_{today}",
+                        value=_nearest(defaults["between_days"].get(today, defaults["setdown_minutes"]), 5, 30),
+                        help="It can be a smaller job than the set-down at the end of the competition.")
+
     left, right = st.columns(2)
     trampolines = left.number_input("Trampolines", min_value=1, max_value=8, value=defaults["trampolines"])
     ultimates = right.multiselect("Ultimates", options=list(range(1, trampolines + 1)),
@@ -82,8 +103,9 @@ def page():
     left, middle, right = st.columns(3)
     break_minutes = left.select_slider("Lunch break (min)", options=[30, 35, 40, 45, 50, 55, 60],
                                        value=_nearest(defaults["break_minutes"], 30, 60))
-    setdown_minutes = middle.select_slider("Set-down (min)", options=[15, 20, 25, 30],
-                                           value=_nearest(defaults["setdown_minutes"], 15, 30))
+    setdown_minutes = middle.select_slider("Final set-down (min)", options=[15, 20, 25, 30],
+                                           value=_nearest(defaults["setdown_minutes"], 15, 30),
+                                           help="At the end of the last day, before the medal ceremony.")
     ceremony_minutes = right.select_slider("Medal ceremony (min)", options=[30, 35, 40, 45, 50, 55, 60],
                                            value=_nearest(defaults["medal_ceremony_minutes"], 30, 60),
                                            help="Ends when the last day ends, straight after set-down.")
@@ -106,7 +128,8 @@ def page():
         form = {"days": days, "trampolines": trampolines, "ultimates": ultimates, "dmt_panels": dmt_panels,
                 "tumbling_panels": tumbling_panels, "break_minutes": break_minutes,
                 "setdown_minutes": setdown_minutes, "medal_ceremony_minutes": ceremony_minutes,
-                "goal": goal, "preferred_minutes_per_competitor": preferred, "warmup_minutes": warmup}
+                "goal": goal, "preferred_minutes_per_competitor": preferred, "warmup_minutes": warmup,
+                "between_days": between_days, "first_day_setup": first_day_setup}
         st.session_state.pop("outcome", None)
         if not use_sample and (competitors is None or judges is None):
             st.error("Add both the competitor list and the judge list first.")

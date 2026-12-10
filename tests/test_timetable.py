@@ -341,6 +341,6 @@ def test_the_medal_ceremony_follows_set_down_on_the_last_day_only():
     assert set_down[1] == ceremony[0]
     assert minutes_of(ceremony[1]) - minutes_of(ceremony[0]) == 45
     assert minutes_of(set_down[1]) - minutes_of(set_down[0]) == 20
-    # Only the last day keeps room for the ceremony at the end.
+    # Only the last day keeps room for the ceremony at the end, and, by default, for set-down.
     assert competing_window(sunday.day, settings)[1] == minutes_of(sunday.day.end) - 65
-    assert competing_window(saturday.day, settings)[1] == minutes_of(saturday.day.end) - 20
+    assert competing_window(saturday.day, settings)[1] == minutes_of(saturday.day.end)

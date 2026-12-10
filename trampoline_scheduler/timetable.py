@@ -46,7 +46,8 @@ import random
 from dataclasses import dataclass, field
 
 from .settings import (
-    ALL_TRAMPOLINES, FEWEST_JUDGES, FEWEST_TRAMPOLINES, FREE_BOUNCING_FROM, Settings, minutes_of,
+    ALL_TRAMPOLINES, FEWEST_JUDGES, FEWEST_TRAMPOLINES, FREE_BOUNCING_FROM, Settings, minutes_of, previous_day,
+    setdown_minutes, setup_minutes,
 )
 
 TRAMPOLINE, DMT, TUMBLING = "Trampoline", "DMT", "Tumbling"
@@ -251,12 +252,14 @@ def is_last_day(day, settings):
 def competing_window(day, settings):
     """
     First and last minute of competing in a day, ignoring the break. Set-down
-    comes after the last flight, then on the last day the medal ceremony.
+    comes after the last flight, if the day has one, then on the last day the
+    medal ceremony.
     """
     t = settings.timings
-    after = t.setdown_minutes + (t.medal_ceremony_minutes if is_last_day(day, settings) else 0)
-    return (minutes_of(day.start) + t.setup_minutes + t.general_warmup_minutes,
-            minutes_of(day.end) - after)
+    last = is_last_day(day, settings)
+    before = setup_minutes(t, day, previous_day(day, settings.days)) + t.general_warmup_minutes
+    after = setdown_minutes(t, day, last) + (t.medal_ceremony_minutes if last else 0)
+    return minutes_of(day.start) + before, minutes_of(day.end) - after
 
 
 def sessions(day, settings, break_start, walkout=False):
@@ -1030,8 +1033,11 @@ def day_wide_events(plan, settings):
     t = settings.timings
     day_start = minutes_of(plan.day.start)
     first, _ = competing_window(plan.day, settings)
-    events = [(day_start, day_start + t.setup_minutes, "Set-up"),
-              (day_start + t.setup_minutes, first, "General warm-up")]
+    # A day with no set-up, because it was done the day before or the
+    # trampolines stayed up overnight, starts with the general warm-up.
+    setup = setup_minutes(t, plan.day, previous_day(plan.day, settings.days))
+    events = [(day_start, day_start + setup, "Set-up"),
+              (day_start + setup, first, "General warm-up")]
     if plan.break_start is not None:
         after = plan.break_start + t.break_minutes
         events.append((plan.break_start, after, "Break"))
@@ -1046,9 +1052,11 @@ def day_wide_events(plan, settings):
         setdown = minutes_of(plan.day.end) - t.medal_ceremony_minutes - t.setdown_minutes
         events.append((end, setdown, "Free bouncing"))
         end = setdown
-    events.append((end, end + t.setdown_minutes, "Set-down"))
+    # Earlier days only have set-down if the organisers say so.
+    setdown = setdown_minutes(t, plan.day, is_last_day(plan.day, settings))
+    events.append((end, end + setdown, "Set-down"))
     if is_last_day(plan.day, settings):
-        end += t.setdown_minutes
+        end += setdown
         events.append((end, end + t.medal_ceremony_minutes, "Medal ceremony"))
     return [(s, e, a) for s, e, a in events if e > s]
 

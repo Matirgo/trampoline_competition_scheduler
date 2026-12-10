@@ -46,6 +46,11 @@ def form_defaults(data=None):
         "break_minutes": timings.get("break_minutes", 60),
         "setdown_minutes": timings.get("setdown_minutes", 15),
         "medal_ceremony_minutes": timings.get("medal_ceremony_minutes", 30),
+        # Whether the first day starts with set-up. It may have been done the day before.
+        "first_day_setup": bool(days[0].get("setup", True)),
+        # Days whose trampolines are set down before the next, with how long it takes.
+        "between_days": {d["name"]: d.get("setdown_minutes", timings.get("setdown_minutes", 15))
+                         for d in days[:-1] if d.get("setdown")},
         "goal": data.get("judging", {}).get("goal", "fewest_judges"),
         "preferred_minutes_per_competitor": flights.get("preferred_minutes_per_competitor", 2.5),
         "warmup_minutes": flights.get("warmup_minutes", 15),
@@ -58,13 +63,27 @@ def settings_data_from_form(form, base=None):
     Anything not on the form keeps its value from config/competition.toml.
     """
     data = copy.deepcopy(read_settings_data() if base is None else base)
+    # A day keeps what the settings file says about it that isn't on the
+    # form, such as a fixed break time or the classes it must run.
+    in_file = {str(d.get("name", "")).strip().casefold(): d for d in data.get("days") or []}
     days = []
     for day in form["days"]:
         name = str(day.get("name") or "").strip()
         if not name:
             continue  # An empty row in the days table.
-        days.append({"name": name, "start": str(day.get("start") or "").strip(),
-                     "end": str(day.get("end") or "").strip(), "has_break": bool(day.get("has_break", True))})
+        merged = {k: v for k, v in in_file.get(name.casefold(), {}).items() if k not in ("setdown", "setdown_minutes")}
+        merged.update({"name": name, "start": str(day.get("start") or "").strip(),
+                       "end": str(day.get("end") or "").strip(), "has_break": bool(day.get("has_break", True))})
+        if not merged["has_break"]:
+            merged.pop("break_start", None)
+        days.append(merged)
+    if days:
+        days[0]["setup"] = bool(form.get("first_day_setup", True))
+    between = form.get("between_days", {})
+    for day in days[:-1]:  # The last day always ends with set-down.
+        if day["name"] in between:
+            day["setdown"] = True
+            day["setdown_minutes"] = int(between[day["name"]])
     data["days"] = days
     venue = data.setdefault("venue", {})
     venue["trampolines"] = int(form["trampolines"])

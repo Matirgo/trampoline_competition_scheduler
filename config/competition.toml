@@ -24,12 +24,21 @@
 #                 break_earliest and break_latest (see [timings]).
 #   classes:      ClassNames that must run on this day. Leave out to let the
 #                 scheduler decide.
+#   setup:        first day only: false if set-up was done the day before, so
+#                 the day starts with the general warm-up. Default true. Later
+#                 days only have set-up if the day before has setdown = true.
+#   setdown:      true if the trampolines are set down at the end of this day,
+#                 before the next. Usually not needed. Default false. Leave it
+#                 out of the last day, which always ends with set-down.
+#   setdown_minutes: how long that set-down takes, 5 to 30, as it can be a
+#                 smaller job. Default: [timings] setdown_minutes.
 [[days]]
 name = "Saturday"
 start = "09:00"
 end = "18:00"
 # break_start = "13:00"
 # classes = ["Elite Men", "Elite Women"]
+# setup = false           # Only if the trampolines are put up the day before. First day only.
 
 # More days, for example:
 # [[days]]
@@ -37,6 +46,8 @@ end = "18:00"
 # start = "17:00"
 # end = "21:00"
 # has_break = false
+# setdown = true          # Only if the trampolines come down before Saturday.
+# setdown_minutes = 10
 #
 # [[days]]
 # name = "Sunday"
@@ -47,13 +58,13 @@ end = "18:00"
 # Times with no competing
 # ---------------------------------------------------------------------------
 [timings]
-setup_minutes = 30                # Default 30.
+setup_minutes = 30                # At the start of each day that has set-up. Default 30.
 general_warmup_minutes = 30       # Everyone warms up at the start of the day. Default 30.
 break_minutes = 60                # Usually 30 or 60. Default 60.
 after_break_warmup_minutes = 15   # Set to 0 for no warm-up after the break. Default 15.
 elite_walkout_minutes = 5         # On a day with Elite or Elite-Pro, they walk out straight after the
                                   # break, then the first elite flight warms up. 0 for none. Default 5.
-setdown_minutes = 15              # Straight after the last flight. 15 to 30. Default 15.
+setdown_minutes = 15              # At the end of the last day, before the medal ceremony. 15 to 30. Default 15.
 medal_ceremony_minutes = 30       # Straight after set-down on the last day, ending the competition.
                                   # 30 to 60. Default 30.
 break_earliest = "12:00"          # The break starts between these two times,
