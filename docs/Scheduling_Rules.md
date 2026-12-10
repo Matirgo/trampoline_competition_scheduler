@@ -20,7 +20,7 @@ The rules the scheduler follows, agreed on 8 December 2026. They build on the id
   - the break (default 60 minutes, usually 30 or 60)
   - the warm-up after the break (default 15 minutes)
   - set-down straight after the last flight (default 15 minutes, 15 to 30)
-  - on the last day only, the medal ceremony straight after set-down (default 30 minutes, 30 to 60, `medal_ceremony_minutes`). It ends the competition, however many days it runs.
+  - on the last day only, the medal ceremony straight after set-down (default 30 minutes, 30 to 60, `medal_ceremony_minutes`). It ends the competition, however many days it runs, and ends at the last day's end time.
 - There is one break a day, around the middle. The scheduler places it between 12:00 and 13:30 unless the organisers set a time.
 - **Elite Walkout** (added 9 December 2026): on a day with individual Elite or Elite-Pro and a break, every Elite and Elite-Pro competitor walks out straight after the break (default 5 minutes, `elite_walkout_minutes`, 0 for none). The first elite flight warms up straight after the walkout, while every other panel has its warm-up after the break. Elite and Elite-Pro usually follow each other on one panel, rarely two.
   - A day with elites but no break, such as a Friday evening, has no walkout, and that is flagged.
@@ -28,6 +28,8 @@ The rules the scheduler follows, agreed on 8 December 2026. They build on the id
 - A day can have no break, such as a Friday evening. It then has no warm-up after the break either.
 - Every time on the timetable is on a 5-minute mark (10:00, 10:05, 10:10 and so on). Clean times matter more than squeezing every minute.
 - **As early as possible:** delays are common, so everything goes as early in the day as the judges allow, and spare time is left at the end of the day.
+- **The end of the last day** (agreed 10 December 2026, with "fewest judges"): the medal ceremony ends at the day's end time, straight after set-down. If competing finishes early, flights get a bit more time first, up to 3 minutes per competitor, as long as the judging, the elites, the last resorts and synchro work at least as well as at the preferred time. Any time still left after the last flight is free bouncing on every panel, before set-down. With "finish earliest", set-down and the ceremony follow the last flight straight away.
+- **Synchro apart from individual trampoline** (agreed 10 December 2026): ideally no synchro flight runs, warm-up included, while an individual trampoline flight is running. Plans keeping them apart are tried alongside the others, and one running them together only wins when it works better for the judges, the elites or the day. That is flagged.
 
 ## Panels
 - There are usually 1 to 5 trampoline panels. DMT and tumbling each have their own panels, running alongside the trampolines, if the competition has them at all.
@@ -70,8 +72,9 @@ The rules the scheduler follows, agreed on 8 December 2026. They build on the id
 
 ## Flight Timing
 - Each flight has its own warm-up straight before it competes, on its own trampoline (default 15 minutes, usually 10 to 20). That trampoline is not free for anything else at the time.
+- **Elite warm-up** (agreed 10 December 2026): Elite and Elite-Pro flights warm up 5 minutes longer than the others, up to 20 minutes: 10 becomes 15, and 15 becomes 20. The hour a flight may take includes it.
 - Competing time is about 2 minutes per competitor, covering both routines, rounded up to the next 5 minutes.
-- Flights get the preferred time per competitor, and each level above Novice 4% more again, so Elite-Pro gets 20% more than Novice. Spare time is not used to stretch flights; it is left at the end of the day for delays. When panels are tight, flights get less.
+- Flights get the preferred time per competitor, and each level above Novice 4% more again, so Elite-Pro gets 20% more than Novice. Spare time is not used to stretch flights; it is left at the end of the day for delays, except on the last day (see The Competition Day). When panels are tight, flights get less.
 - A flight takes at most an hour, warm-up included.
 - Fitting everything into the day comes first. Anything that can't fit is reported.
 
@@ -175,7 +178,7 @@ Agreed on 10 December 2026.
 - A class is its own medal group even when it is merged into a flight with other classes. For example, if Novice Men, Novice Women, Intermediate Men and Intermediate Women, with three each, were merged into one flight, they would still need 12 medals.
 - Guests don't count. They don't take a medal, and a class of two members and a guest gives gold and silver only.
 - A synchro pair needs a medal for each gymnast, so every synchro place needs two medals.
-- **Ceremony** (agreed 10 December 2026): one medal ceremony for the whole competition, at the very end of the last day, straight after set-down. It takes 30 to 60 minutes (default 30), and the last day keeps room for it.
+- **Ceremony** (agreed 10 December 2026): one medal ceremony for the whole competition, at the very end of the last day, straight after set-down, ending at the day's end time. It takes 30 to 60 minutes (default 30), and the last day keeps room for it.
 
 ## Outputs
 1. **"Do we have enough judges?" report** (`09_Judging_Report.xlsx`), a separate file written before scheduling:

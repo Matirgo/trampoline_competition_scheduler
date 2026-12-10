@@ -63,6 +63,24 @@ LEVEL_BONUS = 0.04
 ELITE = 5
 ADVANCED = 4
 
+# Elite and Elite-Pro flights warm up this much longer than the others, but
+# never for longer than LONGEST_ELITE_WARMUP (agreed 10 December 2026).
+ELITE_EXTRA_WARMUP = 5
+LONGEST_ELITE_WARMUP = 20
+
+# On the last day, with "fewest judges", flights are given a bit more time
+# than the preferred time where the day has room for it (agreed 10 December
+# 2026), in these steps of minutes per competitor, up to MOST_STRETCH times
+# minutes_per_competitor: 3 minutes per competitor by default.
+STRETCH_STEP_MINUTES = 0.25
+MOST_STRETCH = 1.5
+
+# What it costs a plan, set against judging_penalty, for each synchro flight
+# running at the same time as an individual trampoline flight. Ideally they
+# run apart. It costs more than a class alongside the elites, and less than
+# one after them.
+SYNCHRO_ALONGSIDE = 60
+
 # What it costs a plan, set against judging_penalty, when the elites don't
 # compete on their own: for each other flight running alongside the elites,
 # and, more, for each other flight still running after them. An Execution
@@ -96,6 +114,9 @@ WARMUPS_OVERLAP = 300
 # warm-ups apart, then with them overlapping.
 KEEP_APART, WARMUPS_APART, WARMUPS_SHARED = None, "warm-ups apart", "warm-ups shared"
 FIRST, LAST = "first", "last"
+
+# Disciplines that ideally don't run at the same time, each with the other.
+SEPARATE_DISCIPLINES = {"TRI": "TRS", "TRS": "TRI"}
 
 
 @dataclass(frozen=True)
@@ -186,6 +207,18 @@ def has_walkout(day, groups, settings):
             and any(is_elite(g) for g in groups))
 
 
+def warmup_minutes(group, settings):
+    """
+    A flight's warm-up. Elite and Elite-Pro get ELITE_EXTRA_WARMUP more than
+    the others, up to LONGEST_ELITE_WARMUP: 10 minutes becomes 15, and 15
+    becomes 20.
+    """
+    minutes = settings.flights.warmup_minutes
+    if is_elite(group):
+        return max(minutes, min(minutes + ELITE_EXTRA_WARMUP, LONGEST_ELITE_WARMUP))
+    return minutes
+
+
 def competing_minutes(group, size, stretch, settings):
     """Competing time for a flight of `size` entries, on a 5-minute mark."""
     flights = settings.flights
@@ -193,14 +226,14 @@ def competing_minutes(group, size, stretch, settings):
     if stretch <= 1:
         return minimum
     per_competitor = flights.minutes_per_competitor * stretch * (1 + LEVEL_BONUS * (group_level(group) - 1))
-    longest = flights.max_flight_minutes - flights.warmup_minutes
+    longest = flights.max_flight_minutes - warmup_minutes(group, settings)
     return max(minimum, min(ceil5(size * per_competitor), longest))
 
 
 def flight_lengths(group, stretch, settings):
     """(warm-up, competing) minutes for each of the group's flights."""
-    return [(settings.flights.warmup_minutes, competing_minutes(group, len(flight), stretch, settings))
-            for flight in group.flights]
+    warmup = warmup_minutes(group, settings)
+    return [(warmup, competing_minutes(group, len(flight), stretch, settings)) for flight in group.flights]
 
 
 def venue_panels(settings):
@@ -503,7 +536,7 @@ def _best_panel(group, lengths, panels, day_sessions, taken, busy, elite_day, st
 
 
 def place(groups, panels, day_sessions, stretch, settings, seed=None, walkout_sessions=None, staffing=None,
-          split=False, two_places=False):
+          split=False, two_places=False, synchro_apart=False):
     """
     Place every group on a panel. Returns (flights, unplaced groups).
 
@@ -520,6 +553,9 @@ def place(groups, panels, day_sessions, stretch, settings, seed=None, walkout_se
     around the break. With `two_places` (the last resort), it may then share
     competitors with an overlapping flight, keeping their warm-ups apart if it
     can.
+
+    With `synchro_apart`, synchro and individual trampoline groups first look
+    for a time when the other isn't running, and only then go alongside it.
     """
     tracker = staffing.tracker() if staffing else None
     staffed = tracker.fits if tracker else None
@@ -535,14 +571,27 @@ def place(groups, panels, day_sessions, stretch, settings, seed=None, walkout_se
         order = [(g, day_sessions) for g in placing_order(groups, seed)]
         elite_day = any(group_level(g) >= ELITE for g in groups if PANEL_KIND.get(g.discipline) == TRAMPOLINE)
     modes = [KEEP_APART] + ([WARMUPS_APART, WARMUPS_SHARED] if two_places else [])
+    placed = {discipline: [] for discipline in SEPARATE_DISCIPLINES}  # discipline -> [(start, end)]
+
+    def apart(group, intervals):
+        other = placed[SEPARATE_DISCIPLINES[group.discipline]]
+        return not any(warmup_start < e and s < end for warmup_start, _, end in intervals for s, e in other)
+
+    def check(staff, keep_apart):
+        if not keep_apart:
+            return staff
+        return lambda g, i: apart(g, i) and (staff is None or staff(g, i))
+
     for group, group_sessions in order:
         lengths = flight_lengths(group, stretch, settings)
+        keep_apart = [True, False] if synchro_apart and group.discipline in SEPARATE_DISCIPLINES else [False]
         # Elites after the walkout even if short of judges, before anywhere else.
-        tries = [(s, check, splitting, mode)
+        tries = [(s, check(staff, separate), splitting, mode)
                  for mode in modes
                  for s in ([group_sessions] if group_sessions is day_sessions
                            else [group_sessions, day_sessions])
-                 for check in ([staffed, None] if staffed else [None])
+                 for staff in ([staffed, None] if staffed else [None])
+                 for separate in keep_apart
                  for splitting in ([False, True] if split else [False])]
         best = None
         for try_sessions, try_staffed, splitting, mode in tries:
@@ -567,7 +616,21 @@ def place(groups, panels, day_sessions, stretch, settings, seed=None, walkout_se
                 for key in entry.person_keys:
                     busy.setdefault(key, []).append((warmup_start, end, scheduled, entry.entry_id))
         taken[panel] += _segments(intervals)
+        if group.discipline in placed:
+            placed[group.discipline] += [(warmup_start, end) for warmup_start, _, end in intervals]
     return flights, unplaced
+
+
+def synchro_alongside(flights):
+    """The synchro flights running at the same time as an individual trampoline flight, warm-ups included."""
+    individual = [f for f in flights if f.group.discipline == "TRI"]
+    return [f for f in flights if f.group.discipline == "TRS"
+            and any(f.warmup_start < o.end and o.warmup_start < f.end for o in individual)]
+
+
+def synchro_cost(flights):
+    """What synchro running alongside individual trampoline costs a plan."""
+    return SYNCHRO_ALONGSIDE * len(synchro_alongside(flights))
 
 
 def across_break(flights):
@@ -640,25 +703,36 @@ def apply_competing_order(flights):
             entries.sort(key=lambda e: e.entry_id == flight.last_entry)
 
 
+def quality(flights, break_start, walkout, day, groups, rate, settings):
+    """
+    How well a timetable that fits works, lower being better: its judging (if
+    `rate` is given), how well the elites are kept on their own (elite_cost),
+    the last resorts used (last_resort_cost), and synchro alongside
+    individual trampoline (synchro_cost).
+    """
+    score = elite_cost(flights) + last_resort_cost(flights) + synchro_cost(flights)
+    if rate is not None:
+        candidate = DayPlan(day, groups, flights=flights, break_start=break_start)
+        _settle_break(candidate, walkout, settings)
+        score += rate(candidate)
+    return score
+
+
 def _best_fit(fits, day, groups, rate, settings):
     """
-    The best of the timetables that fit: (cost, break start, walkout, flights).
+    The best of the timetables that fit, each (cost, break start, walkout,
+    flights, how it was made), with its quality: (quality, fit).
 
-    By plan_cost, or, if `rate` is given, by judging, how well the elites are
-    kept on their own (elite_cost) and the last resorts used
-    (last_resort_cost), then by plan_cost.
+    By plan_cost, or, if `rate` is given, the best JUDGED_CANDIDATES by
+    plan_cost are compared on quality first, then plan_cost.
     """
     fits = sorted(fits, key=lambda f: f[0])
     if rate is None:
-        return fits[0]
-    rated = []
-    for cost, break_start, walkout, flights in fits[:JUDGED_CANDIDATES]:
-        candidate = DayPlan(day, groups, flights=flights, break_start=break_start)
-        _settle_break(candidate, walkout, settings)
-        rated.append((rate(candidate) + elite_cost(flights) + last_resort_cost(flights),
-                      cost, break_start, walkout, flights))
-    _, cost, break_start, walkout, flights = min(rated, key=lambda r: (r[0], r[1]))
-    return cost, break_start, walkout, flights
+        best = fits[0]
+        return quality(best[3], best[1], best[2], day, groups, None, settings), best
+    rated = [(quality(fit[3], fit[1], fit[2], day, groups, rate, settings), fit)
+             for fit in fits[:JUDGED_CANDIDATES]]
+    return min(rated, key=lambda r: (r[0], r[1][0]))
 
 
 def trampoline_counts(settings):
@@ -706,10 +780,11 @@ def plan_cost(flights, break_start, panels, breaks):
     Elite-Pro group off an Ultimate costs an hour and every Advanced group 15
     minutes, while there is an Ultimate. A break away from the middle of the
     allowed times costs a little, elites not on their own cost elite_cost,
-    and the last resorts cost last_resort_cost.
+    the last resorts cost last_resort_cost, and synchro alongside individual
+    trampoline costs synchro_cost.
     """
     cost = max(f.end for f in flights) + EARLY_WEIGHT * sum(f.end for f in flights) / len(flights)
-    cost += elite_cost(flights) + last_resort_cost(flights)
+    cost += elite_cost(flights) + last_resort_cost(flights) + synchro_cost(flights)
     if any(p.ultimate for p in panels):
         for flight in flights:
             if flight.panel.kind == TRAMPOLINE and not flight.panel.ultimate and flight.number == 1:
@@ -755,17 +830,22 @@ def plan_day(day, groups, settings, rate=None, staffing=None):
     else:
         passes = [[1.0]]
 
-    def attempt(chosen, stretch, seed, break_start, split, two):
+    def attempt(chosen, stretch, seed, break_start, split, two, apart=False):
         on = walkout and break_start is not None
         return place(groups, chosen, sessions(day, settings, break_start, on), stretch, settings, seed,
-                     elite_sessions(day, settings, break_start) if on else None, staff, split, two), on
+                     elite_sessions(day, settings, break_start) if on else None, staff, split, two,
+                     apart), on
 
     # Each pass of stretches is tried without, then with, groups split around
     # the break. Only when nothing fits does the last resort, competitors in
-    # two places at once, come in, from the preferred time down again.
+    # two places at once, come in, from the preferred time down again. With
+    # both synchro and individual trampoline on the day, plans keeping them
+    # apart are made too, and the best of either kind is kept.
     steps = [(pass_stretches, False) for pass_stretches in passes]
     steps.append(([s for pass_stretches in passes for s in pass_stretches], True))
     splits = [False, True] if any(b is not None for b in breaks) else [False]
+    disciplines = {g.discipline for g in groups}
+    aparts = [False, True] if set(SEPARATE_DISCIPLINES) <= disciplines else [False]
     for pass_stretches, two in steps:
         for count in counts:
             chosen = _trampolines(panels, count) + others
@@ -774,12 +854,19 @@ def plan_day(day, groups, settings, rate=None, staffing=None):
                     fits = []
                     for seed in ORDER_SEEDS:
                         for break_start in breaks:
-                            (flights, unplaced), on = attempt(chosen, stretch, seed, break_start, split, two)
-                            if not unplaced:
-                                cost = plan_cost(flights, break_start, chosen, breaks)
-                                fits.append((cost, break_start, on, flights))
+                            for apart in aparts:
+                                (flights, unplaced), on = attempt(chosen, stretch, seed, break_start, split, two,
+                                                                  apart)
+                                if not unplaced:
+                                    cost = plan_cost(flights, break_start, chosen, breaks)
+                                    fits.append((cost, break_start, on, flights, (seed, split, two, apart)))
                     if fits:
-                        _, break_start, on, flights = _best_fit(fits, day, groups, rate, settings)
+                        score, (_, break_start, on, flights, how) = _best_fit(fits, day, groups, rate, settings)
+                        if fewest and pass_stretches is passes[0] and is_last_day(day, settings):
+                            more = _stretch_last_day(attempt, chosen, stretch, how, break_start, score,
+                                                     day, groups, rate, settings)
+                            if more is not None:
+                                stretch, flights, on = more
                         plan.flights, plan.break_start, plan.stretch = flights, break_start, stretch
                         plan.trampolines_used = count if needs_trampolines else 0
                         plan.unused_trampolines = [p for p in panels if p.kind == TRAMPOLINE and p not in chosen]
@@ -802,6 +889,31 @@ def plan_day(day, groups, settings, rate=None, staffing=None):
     _settle_break(plan, on, settings)
     apply_competing_order(plan.flights)
     return plan
+
+
+def _stretch_last_day(attempt, chosen, stretch, how, break_start, score, day, groups, rate, settings):
+    """
+    On the last day, give flights more time than the preferred time if the
+    day has room: (stretch, flights, walkout) for the most time that still
+    fits, or None. It must work at least as well as the plan at the
+    preferred time: no worse judging, elites, last resorts or synchro. The
+    same order, break and panels are kept, so it's quick to try.
+    """
+    per_competitor = settings.flights.minutes_per_competitor
+    most = MOST_STRETCH * per_competitor
+    minutes = stretch * per_competitor + STRETCH_STEP_MINUTES
+    longer = []
+    while minutes <= most + 1e-9:
+        longer.append(minutes / per_competitor)
+        minutes += STRETCH_STEP_MINUTES
+    seed, split, two, apart = how
+    for more in reversed(longer):
+        (flights, unplaced), on = attempt(chosen, more, seed, break_start, split, two, apart)
+        if unplaced:
+            continue
+        if quality(flights, break_start, on, day, groups, rate, settings) <= score + 1e-9:
+            return more, flights, on
+    return None
 
 
 def _settle_break(plan, walkout, settings):
@@ -903,6 +1015,7 @@ def build_timetable(groups, settings=None, rate=None, staffing=None):
                                                  f"{settings.flights.preferred_minutes_per_competitor:g}"))
         timetable.notes += _elite_notes(plan, settings)
         timetable.notes += _last_resort_notes(plan)
+        timetable.notes += _synchro_notes(plan)
         venue = settings.venue
         if (plan.flights and venue.trampolines_to_use == ALL_TRAMPOLINES and venue.free_bouncing
                 and venue.trampolines >= FREE_BOUNCING_FROM and not plan.unused_trampolines
@@ -927,6 +1040,12 @@ def day_wide_events(plan, settings):
             after += t.elite_walkout_minutes
         events.append((after, after + t.after_break_warmup_minutes, "Warm-up after break"))
     end = plan.last_end or first
+    if is_last_day(plan.day, settings) and ceremony_at_day_end(settings) and plan.flights:
+        # The ceremony ends when the day does. Time left after the last flight
+        # is free bouncing, before set-down.
+        setdown = minutes_of(plan.day.end) - t.medal_ceremony_minutes - t.setdown_minutes
+        events.append((end, setdown, "Free bouncing"))
+        end = setdown
     events.append((end, end + t.setdown_minutes, "Set-down"))
     if is_last_day(plan.day, settings):
         end += t.setdown_minutes
@@ -934,9 +1053,28 @@ def day_wide_events(plan, settings):
     return [(s, e, a) for s, e, a in events if e > s]
 
 
+def ceremony_at_day_end(settings):
+    """
+    Whether the medal ceremony ends at the last day's end time. It does with
+    "fewest judges". With "finish earliest" it follows set-down straight away,
+    so everyone can go home sooner.
+    """
+    return settings.judging.goal == FEWEST_JUDGES
+
+
 def _flight_name(flight):
     return (f"{flight.group.name} flight {flight.number} ({flight.panel.name}, "
             f"{clock(flight.start)}-{clock(flight.end)})")
+
+
+def _synchro_notes(plan):
+    """(issue, detail) when synchro runs at the same time as individual trampoline."""
+    alongside = sorted({f.group.name for f in synchro_alongside(plan.flights)})
+    if not alongside:
+        return []
+    return [("Synchro alongside individual", f"{plan.day.name}: {', '.join(alongside)} run at the same time as "
+                                             "individual trampoline, as keeping them apart worked less well "
+                                             "for the judges, the elites or the length of the day")]
 
 
 def _last_resort_notes(plan):

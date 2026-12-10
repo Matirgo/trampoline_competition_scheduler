@@ -247,7 +247,24 @@ def load_settings(path=None):
 
     with open(path, "rb") as file:
         data = tomllib.load(file)
+    return settings_from_data(data)
 
+
+def read_settings_data(path=None):
+    """The settings file as a dict, before checking: config/competition.toml unless `path` is given."""
+    path = path or DEFAULT_SETTINGS_FILE
+    if not Path(path).exists():
+        return {}
+    with open(path, "rb") as file:
+        return tomllib.load(file)
+
+
+def settings_from_data(data):
+    """
+    Settings from a dict laid out like the settings file, such as one the
+    app builds from its form. Raises SettingsError for a value that can't be
+    used, just as load_settings does.
+    """
     settings = Settings(
         judging=_judging(data.get("judging", {})),
         flights=_flights(data.get("flights", {})),

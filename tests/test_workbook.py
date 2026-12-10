@@ -36,7 +36,7 @@ def test_the_judges_sheet_shows_the_lunch_count_and_what_to_check(pipeline_resul
 
 def test_the_medals_sheet_gives_the_ceremony_time(pipeline_result):
     text = sheet_text(load_workbook(pipeline_result.path("competition_workbook"))["Medals"])
-    assert "Saturday 16:15 - 16:45, straight after set-down" in text
+    assert "Saturday 17:30 - 18:00, straight after set-down" in text
 
 
 def test_every_competitor_appears_in_the_a_to_z_list(pipeline_result):

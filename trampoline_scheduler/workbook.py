@@ -51,6 +51,7 @@ DAY_WIDE = {
     "Break": ("Lunch Break", PEACH),
     "Elite Walkout": ("ELITE WALKOUT", "#B6D7A8"),
     "Warm-up after break": ("Warm-Up After Lunch", GREY),
+    "Free bouncing": ("Free Bouncing", "#D9EAD3"),
     "Set-down": ("Set-down", "#EAD1DC"),
     "Medal ceremony": ("MEDAL CEREMONY", "#FFE599"),
 }

@@ -119,7 +119,8 @@ def test_with_four_trampolines_one_is_kept_for_free_bouncing():
     timetable, plan = plan_for(SAMPLE_ROWS, with_venue(trampolines=4))
     assert plan.trampolines_used == 3
     assert [p.name for p in plan.unused_trampolines] == ["Trampoline 4"]
-    free = [r for r in timetable_rows(timetable) if r["Activity"] == "Free bouncing"]
+    # Besides free bouncing for everyone at the end of the last day.
+    free = [r for r in timetable_rows(timetable) if r["Activity"] == "Free bouncing" and r["Panel"] != "All panels"]
     assert [r["Panel"] for r in free] == ["Trampoline 4"]
 
     timetable, plan = plan_for(SAMPLE_ROWS, with_venue(trampolines=4, free_bouncing=False))
@@ -185,8 +186,8 @@ def test_spare_time_gives_more_time_and_higher_levels_a_little_more():
     assert competing_minutes(novice, 10, 1.0, settings) == competing_minutes(elite, 10, 1.0, settings) == 20
     assert competing_minutes(novice, 10, 1.5, settings) == 30
     assert competing_minutes(elite, 10, 1.5, settings) == 35
-    # Never more than max_flight_minutes, warm-up included.
-    assert competing_minutes(elite, 10, 2.0, settings) == 45
+    # Never more than max_flight_minutes, warm-up included: elites warm up for 20.
+    assert competing_minutes(elite, 10, 2.0, settings) == 40
 
 
 def test_a_day_with_no_break_has_none():

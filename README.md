@@ -7,8 +7,28 @@ Requires Python 3.15 and pandas 3.
 ```
 python -m venv .venv
 .venv\Scripts\activate            # Windows. On macOS/Linux: source .venv/bin/activate
-pip install -e ".[dev]"
+pip install -e ".[dev,app]"
 ```
+
+### The App
+The easiest way to use the scheduler is the app: a simple page in your browser. Double-click **`Start Scheduler.bat`**, or run:
+
+```
+python -m trampoline_scheduler.app
+```
+
+Your browser opens the page. Upload the two TrampOnline exports, check the days and panels, press **Make the timetable**, then download the competition workbook and the other files. Turn on **Try it with the sample data** to see it work without any files.
+
+The app runs on your computer only:
+- the page is only available on this computer (`localhost`)
+- Streamlit's usage statistics are switched off
+- uploaded files go into a temporary folder that is deleted straight after each run
+
+Close the black command window to stop it.
+
+The form covers what usually changes between competitions: the days, the trampolines and Ultimates, the DMT and tumbling panels, the break, set-down and medal ceremony, and under **More options** the goal, the minutes per competitor and the warm-up. Everything else comes from `config/competition.toml`.
+
+### The Command Line
 
 Run the whole pipeline on the sample data. The output files are written to `data/created_files/`:
 
@@ -70,6 +90,9 @@ pytest
 | `trampoline_scheduler/medals.py` | Counts the gold, silver and bronze medals each class needs. |
 | `trampoline_scheduler/workbook.py` | Writes the competition workbook: Timetable, Judges, Competitors and Medals sheets. |
 | `trampoline_scheduler/pipeline.py` | Runs every step in order. |
+| `trampoline_scheduler/app.py` | The app: a simple page in the browser, run on this computer only. |
+| `trampoline_scheduler/ui.py` | What the app does behind the page: the settings form and running uploaded files. |
+| `Start Scheduler.bat` | Double-click to start the app on Windows. |
 | `tests/` | Tests, including checks that the sample outputs don't change unexpectedly. |
 | `docs/Scheduling_Plan.md` | The original plan for building judging panels and the schedule. |
 | `docs/Scheduling_Rules.md` | The agreed rules for the timetable and judging panels. |
@@ -93,6 +116,9 @@ The current version of the programme is capable of doing the following operation
 - Check whether a judge can take a given role on a given class (`JudgeProfile.can_judge`).
 - Build a timetable (`11_Timetable.csv`): every flight group on a panel and time, with set-up, warm-ups, the break, the Elite Walkout, set-down and, at the end of the last day, the medal ceremony, following `docs/Scheduling_Rules.md`.
   - **As early as possible:** delays are common, so flights get the preferred time per competitor (default 2.5 minutes) and go as early in the day as they can. Spare time is left at the end of the day.
+  - **The end of the last day:** the medal ceremony ends at the day's end time. If there's room, flights get a bit more time first, up to 3 minutes per competitor, but only if the judging is no worse. Any time still left is free bouncing for everyone before set-down.
+  - **Elite warm-up:** Elite and Elite-Pro warm up 5 minutes longer than other flights, up to 20.
+  - **Synchro apart:** ideally synchro doesn't run at the same time as individual trampoline. When it has to, that is flagged.
   - **As early as the judges allow:** a class only starts once there are enough qualified judges free to staff its panel alongside the panels already running. Otherwise it waits for a later slot, so panels aren't left with empty places.
   - **Elite Walkout:** on a day with Elite or Elite-Pro and a lunch break, every elite competitor walks out for 5 minutes straight after lunch. The first elite flight then warms up while the other panels do their warm-up after lunch.
   - **Elites at the end of the day:** ideally every other class finishes before lunch, so the elites compete on their own. If not, other classes run alongside them, and only as a last resort do other classes carry on after them. Anything other than the elites on their own is flagged at the top of the timetable.
@@ -104,7 +130,7 @@ The current version of the programme is capable of doing the following operation
   - **Competitors:** a card for every flight group with its flights and competitors in competing order, and everyone A to Z.
   - **Medals:** the medal ceremony's time, and the medals to order for each day and each class.
 - Count the medals to order (`15_Medals.csv`). Each class gives gold, silver and bronze, or fewer if it has fewer than three entries. Merged classes still each get their own medals, guests don't count, and every synchro place needs two medals. The total is also shown when the scheduler runs.
-- Put the medal ceremony on the timetable: one ceremony at the very end of the competition, straight after set-down on the last day (default 30 minutes, 30 to 60, set with `medal_ceremony_minutes`). Set-down now defaults to 15 minutes (15 to 30).
+- Put the medal ceremony on the timetable: one ceremony at the very end of the competition, straight after set-down on the last day and ending at its end time (default 30 minutes, 30 to 60, set with `medal_ceremony_minutes`). Set-down now defaults to 15 minutes (15 to 30).
 - Fill every judging panel (`12_Judging_Panels.csv`), following `docs/Scheduling_Rules.md`, and list everyone judging each day for the paid lunches (`13_Judges.csv`). Organiser preferences are read from `data/judge_preferences.csv`.
 - Report whether there are enough judges (`09_Judging_Report.xlsx`). For every class and role, it shows how many judges are qualified, how many are one level below, and any shortages. It also lists what each judge can do, and anything to check, such as judges not available on any competition day.
 
@@ -120,10 +146,12 @@ The current version of the programme is capable of doing the following operation
 
 #### Frontend and Backend
 The application may work well with a frontend or a backend. Users may appreciate such a display as opposed to one that is run from the command line, or from an IDE. With this in mind, there are a variety of other tasks that may be done.
+- **Done:** A simple app (`python -m trampoline_scheduler.app`, or `Start Scheduler.bat`) that runs on the organiser's own computer: upload the two exports, check the main settings, and download the results.
 - **Not started - Anyone:** Front end design.
   - A sample designed may be mocked up for the website, be that coded up or done through Figma or another similar tool.
+  - The app could show the timetable on the page, not only in the downloaded workbook.
 - **Not started - Anyone:** Back end functionality.
-  - The current software is able to perform flight scheduling. Code can be added so that any valid .xls file can be uploaded and output should be returned to the user.
+  - Any hosted version would mean uploading real people's names to a server, so it needs a privacy decision first. The app runs locally for this reason.
 
 ## Future
 Future versions should include scheduling algorithms, error handling, and customisable inputs such as length per competitor/flight, number of available panels, etc, time constraints or blocked off sections of time, etc. Take into account medal requirements too.

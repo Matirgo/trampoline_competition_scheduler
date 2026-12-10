@@ -12,6 +12,10 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
+# The app: a page in the browser, run on this computer only.
+app = [
+    "streamlit>=1.68",
+]
 dev = [
     "pytest>=8.0",
     "openpyxl>=3.1",
