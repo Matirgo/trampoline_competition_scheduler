@@ -144,10 +144,6 @@ The current version of the programme is capable of doing the following operation
 - Run everything from a simple app on the organiser's own computer: upload the two exports, check the main settings, and download the results.
 
 ### Next Major Steps
-- **WIP - Matas:** Provide a full breakdown of what the programme can do, as well as future features to be implemented.
-- **WIP - Matas:** Judges are now matched to competitors and can be checked against a class, but they are not yet assigned to panels.
-  - DMT (Levels 1-6) and TUM (Levels 1-4) classes use their level number on the TRI scale. TrampOnline gives judges no DMT or TUM level, so a DMT Level 3 class needs a judge whose TRI level for the role is Intervanced or higher. Any class's level can be changed in `config/competition.toml`.
-- **WIP - Matas:** Scheduling, following `docs/Scheduling_Rules.md`. The settings, flight merging, the judges report, the timetable (with the Elite Walkout), the judging panels, the competition workbook, the medal counter and ceremony, and both last resorts are done.
 - **Not started - Anyone:** Let the organisers decide when classes would run after the elites, or alongside them. Today the scheduler decides for itself. Qualified judges come first, so it will move a class next to or after the elites rather than use more judges below the level needed. Instead, the organisers should be asked whether they are happy with that, or would rather keep the elites on their own and accept the less qualified judges.
 - **Not started - Anyone:** Let the organisers choose between longer flights and qualified judges on the last day. Today flights only get more time if the judging is no worse. In the sample it would be worse, so the spare time becomes free bouncing instead.
 - **Not started - Anyone:** Test the scheduler against a real past competition, such as ISTO 2026, whose timetable was made by hand. Run it on that competition's TrampOnline exports and compare the finishing time, the number of judges, the places with a judge below the level needed, and any choices an organiser wouldn't make. This also shows whether the two last resorts are needed in practice.
