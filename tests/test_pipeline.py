@@ -13,7 +13,7 @@ from conftest import COMMITTED_OUTPUTS
 from trampoline_scheduler.pipeline import OUTPUT_FILES
 
 CSV_OUTPUTS = ["competitors", "judges", "typed", "organised", "flights", "people", "match_report",
-               "flight_groups", "timetable", "judging_panels", "judge_days"]
+               "flight_groups", "timetable", "judging_panels", "judge_days", "medals"]
 
 
 @pytest.mark.parametrize("name", CSV_OUTPUTS)

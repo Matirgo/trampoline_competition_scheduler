@@ -91,6 +91,33 @@ def test_report_lists_unmatched_duplicates_and_unknown_levels():
     assert len(report.rows()) == 5
 
 
+def synchro(entry_id, names, level):
+    return (entry_id, names, "DCU", f"Synchro Level {level}", "TRS", None, False, 1.0)
+
+
+def test_a_synchro_gymnast_in_levels_more_than_one_apart_is_flagged_but_kept():
+    people, report = build_people(
+        competitor_rows(synchro(1, "Ann Byrne & Cara Dunne", 1), synchro(2, "Ann Byrne & Eve Walsh", 3)),
+        judges(),
+    )
+    [(name, club, detail)] = report.synchro_levels_apart
+    assert (name, club) == ("Ann Byrne", "DCU")
+    assert "Synchro Level 1 and Synchro Level 3" in detail
+    assert "Synchro gymnast in levels more than one apart" in [row["Issue"] for row in report.rows()]
+    # Not blocked: both entries are kept.
+    assert len(people[person_key("Ann Byrne", "DCU")].entries) == 2
+
+
+@pytest.mark.parametrize("levels", [(1, 1), (1, 2), (3, 2)])
+def test_a_synchro_gymnast_in_the_same_level_twice_or_one_apart_is_not_flagged(levels):
+    _, report = build_people(
+        competitor_rows(synchro(1, "Ann Byrne & Cara Dunne", levels[0]),
+                        synchro(2, "Ann Byrne & Eve Walsh", levels[1])),
+        judges(),
+    )
+    assert report.synchro_levels_apart == []
+
+
 def test_report_suggests_a_close_unmatched_judge_in_the_same_club():
     _, report = build_people(
         competitor_rows((1, "Siobhan Kelly", "UCC", "Novice Women", "TRI", None, False, 1.0)),

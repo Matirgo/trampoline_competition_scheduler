@@ -21,7 +21,7 @@ Use `--data-dir`, `--competitors` and `--judges` to point it at another competit
 ### Competition Settings
 Settings that change from year to year are in `config/competition.toml`. Each setting has a comment explaining it, and anything left out uses its default:
 - `[[days]]`: each day's name, start and end time, whether it has a break and an optional fixed break time, and any classes that must run that day.
-- `[timings]`: set-up, general warm-up, break, warm-up after the break and set-down, when the break may start, and the length of the Elite Walkout (`elite_walkout_minutes`, default 5, or 0 for none).
+- `[timings]`: set-up, general warm-up, break, warm-up after the break and set-down, when the break may start, and the length of the Elite Walkout (`elite_walkout_minutes`, default 5, or 0 for none) and of the medal ceremony (`medal_ceremony_minutes`, default 30).
 - `[venue]`:
   - the number of trampolines and which ones are Ultimates
   - the number of DMT and tumbling panels
@@ -67,7 +67,8 @@ pytest
 | `trampoline_scheduler/judging_report.py` | The "do we have enough judges?" report. |
 | `trampoline_scheduler/timetable.py` | Places flight groups on panels and times for each day. |
 | `trampoline_scheduler/judging.py` | Fills every judging panel, and reads organiser preferences. |
-| `trampoline_scheduler/workbook.py` | Writes the competition workbook: Timetable, Judges and Competitors sheets. |
+| `trampoline_scheduler/medals.py` | Counts the gold, silver and bronze medals each class needs. |
+| `trampoline_scheduler/workbook.py` | Writes the competition workbook: Timetable, Judges, Competitors and Medals sheets. |
 | `trampoline_scheduler/pipeline.py` | Runs every step in order. |
 | `tests/` | Tests, including checks that the sample outputs don't change unexpectedly. |
 | `docs/Scheduling_Plan.md` | The original plan for building judging panels and the schedule. |
@@ -86,18 +87,24 @@ The current version of the programme is capable of doing the following operation
 - Export this organised list into a stylised .xlsx Excel format, with a box around every flight.
 - Build one record per person, linking what they compete in with what they can judge, matched on name and club.
   - Synchro entries are split so both partners get the entry, with each other as partner.
+  - A synchro gymnast may be in the same level twice, with different partners, or in two levels next to each other. One in levels further apart, such as Levels 1 and 3, is flagged in the report and the run log for the organisers to decide on, but still scheduled.
   - Competitors with no judging entry, judges with no competition entry, duplicates, and classes with no level (Disability) are listed in a report for the organisers. A close name match in the same club is suggested where one exists.
   - Blank `pref_` columns are added for the organisers to mark judge preferences.
 - Check whether a judge can take a given role on a given class (`JudgeProfile.can_judge`).
-- Build a timetable (`11_Timetable.csv`): every flight group on a panel and time, with set-up, warm-ups, the break, the Elite Walkout and set-down, following `docs/Scheduling_Rules.md`.
+- Build a timetable (`11_Timetable.csv`): every flight group on a panel and time, with set-up, warm-ups, the break, the Elite Walkout, set-down and, at the end of the last day, the medal ceremony, following `docs/Scheduling_Rules.md`.
   - **As early as possible:** delays are common, so flights get the preferred time per competitor (default 2.5 minutes) and go as early in the day as they can. Spare time is left at the end of the day.
   - **As early as the judges allow:** a class only starts once there are enough qualified judges free to staff its panel alongside the panels already running. Otherwise it waits for a later slot, so panels aren't left with empty places.
   - **Elite Walkout:** on a day with Elite or Elite-Pro and a lunch break, every elite competitor walks out for 5 minutes straight after lunch. The first elite flight then warms up while the other panels do their warm-up after lunch.
   - **Elites at the end of the day:** ideally every other class finishes before lunch, so the elites compete on their own. If not, other classes run alongside them, and only as a last resort do other classes carry on after them. Anything other than the elites on their own is flagged at the top of the timetable.
-- Write the competition workbook (`14_Competition_Workbook.xlsx`), styled like the timetables organisers already use: every panel has its own colour, used for its timetable column, its judging panels and its flights. It has three sheets:
+  - **A class across the break:** a single flight never runs across the break, but if a class doesn't fit otherwise, its flights can be split around it, for example flight 1 before and flight 2 straight after on the same panel, with the same judges. This is noted at the top of the timetable.
+  - **When a day doesn't fit:** the scheduler tries the preferred time per competitor, then less time, and only then, as a last resort, a competitor in two overlapping flights. They compete first in one and last in the other, so their own routines don't overlap, and it's flagged, as are overlapping warm-ups. Anything that still can't fit is listed as *Not placed*.
+- Write the competition workbook (`14_Competition_Workbook.xlsx`), styled like the timetables organisers already use: every panel has its own colour, used for its timetable column, its judging panels and its flights. It has four sheets:
   - **Timetable:** a grid of every panel through the day, with warm-ups in a lighter shade and competing in a darker one.
   - **Judges:** the paid-lunch count, anything to check, each day's panels by discipline with the roles across and each judge's name and club, and every judge's day.
   - **Competitors:** a card for every flight group with its flights and competitors in competing order, and everyone A to Z.
+  - **Medals:** the medal ceremony's time, and the medals to order for each day and each class.
+- Count the medals to order (`15_Medals.csv`). Each class gives gold, silver and bronze, or fewer if it has fewer than three entries. Merged classes still each get their own medals, guests don't count, and every synchro place needs two medals. The total is also shown when the scheduler runs.
+- Put the medal ceremony on the timetable: one ceremony at the very end of the competition, straight after set-down on the last day (default 30 minutes, 30 to 60, set with `medal_ceremony_minutes`). Set-down now defaults to 15 minutes (15 to 30).
 - Fill every judging panel (`12_Judging_Panels.csv`), following `docs/Scheduling_Rules.md`, and list everyone judging each day for the paid lunches (`13_Judges.csv`). Organiser preferences are read from `data/judge_preferences.csv`.
 - Report whether there are enough judges (`09_Judging_Report.xlsx`). For every class and role, it shows how many judges are qualified, how many are one level below, and any shortages. It also lists what each judge can do, and anything to check, such as judges not available on any competition day.
 
@@ -105,15 +112,9 @@ The current version of the programme is capable of doing the following operation
 - **WIP - Matas:** Provide a full breakdown of what the programme can do, as well as future features to be implemented.
 - **WIP - Matas:** Judges are now matched to competitors and can be checked against a class, but they are not yet assigned to panels.
   - DMT (Levels 1-6) and TUM (Levels 1-4) classes use their level number on the TRI scale. TrampOnline gives judges no DMT or TUM level, so a DMT Level 3 class needs a judge whose TRI level for the role is Intervanced or higher. Any class's level can be changed in `config/competition.toml`.
-- **WIP - Matas:** Scheduling, following `docs/Scheduling_Rules.md`. The settings, flight merging, the judges report, the timetable (with the Elite Walkout), the judging panels and the competition workbook are done. Still to do:
-  - a competitor in two places at once, as a last resort
-  - running a class's flights across the break
+- **WIP - Matas:** Scheduling, following `docs/Scheduling_Rules.md`. The settings, flight merging, the judges report, the timetable (with the Elite Walkout), the judging panels, the competition workbook and both last resorts are done.
 - **Not started - Anyone:** Let the organisers decide when classes would run after the elites. Today the scheduler decides for itself. Qualified judges come first, so it will put a class after the elites rather than use more judges below the level needed. In the sample, Intervanced runs after the elites to save about three Execution judges from being one level below. Instead, the organisers should be asked whether they are happy with that, or would rather keep the elites last and accept the less qualified judges.
 - **Not started - Anyone:** Test the scheduler against a real past competition, such as ISTO 2026, whose timetable was made by hand. Run it on that competition's TrampOnline exports and compare the finishing time, the number of judges, the places with a judge below the level needed, and any choices an organiser wouldn't make. This also shows whether the two last resorts above are needed in practice.
-- **Not started - Anyone:** Include a required medal counter!
-  - Count the medals needed, so the organisers know how many to order.
-  - Put medal ceremonies on the timetable, in the spare time the day now leaves (for example "Medals at 16:15").
-  - Rules to agree first: medals after each class, in batches, or all at the end; how many places get a medal; and how merged flights and the separate genders are handled.
 - **Not started - Anyone:** Show the final judge assignment in the judges report (`09_Judging_Report.xlsx`). Today it only shows whether there are enough judges, before scheduling.
 - **Not started - Anyone:** Explain idle panels. Some trampolines sit idle for a while, for example in the sample from about 11:30 to lunch, because there aren't enough free judges rather than for lack of room. A note on the timetable saying why would help organisers trust it.
 

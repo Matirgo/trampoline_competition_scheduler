@@ -47,7 +47,8 @@ Anything that couldn't be matched cleanly is listed in **"08_Match_Report.csv"**
 - competitors with no judging entry, with a suggested match if a judge in the same club has a very similar name;
 - judges with no competition entry;
 - the same name and club entered twice in one discipline, or twice in the judge file;
-- classes with no level, such as Disability, which are sorted into levels by hand.
+- classes with no level, such as Disability, which are sorted into levels by hand;
+- synchro gymnasts entered in levels more than one apart, such as Levels 1 and 3. They are still scheduled, but the organisers decide whether to allow it.
 
 ## Flight Groups
 The people from **"07_People.csv"** are put into flight groups: a class with all of its flights, or small classes merged into one flight (see `docs/Scheduling_Rules.md`). Each flight group is judged by the same judges throughout. Every flight is listed in **"10_Flights.csv"**, with its entries in competing order and the judge level it needs. It is written last, because competitors who judge later that day move to the front of their flight.
@@ -60,13 +61,17 @@ The flight groups and the panels in `config/competition.toml` give **"09_Judging
 - **Checks:** anything to look at, such as unclear availability or a discipline with entries but no panel.
 
 ## Timetable
-The flight groups are placed on the panels for each day, following `docs/Scheduling_Rules.md`, giving **"11_Timetable.csv"**. It has one row per activity: set-up, the general warm-up, each flight's warm-up and competing time, the break and the warm-up after it, and set-down. Anything that couldn't be placed is listed as *Not placed*.
+The flight groups are placed on the panels for each day, following `docs/Scheduling_Rules.md`, giving **"11_Timetable.csv"**. It has one row per activity: set-up, the general warm-up, each flight's warm-up and competing time, the break and the warm-up after it, set-down and, at the end of the last day, the medal ceremony. Anything that couldn't be placed is listed as *Not placed*.
 
 ## Judging Panels
 Every place on every flight group's panel is filled (see `docs/Scheduling_Rules.md`), giving **"12_Judging_Panels.csv"**: one row per place, with the panel, the flight group, its times, the role and the judge. The *Note* column flags any judge below the level needed, not signed up for the role, or left without a break, and any place nobody could take. **"13_Judges.csv"** has one row per judge per day, with what they judge and whether they get a break. The rows for a day are that day's paid lunches. Organiser preferences come from `data/judge_preferences.csv` if it exists: a copy of **"07_People.csv"** with the *"pref_"* columns filled in works.
 
 ## Competition Workbook
-Everything the organisers hand out goes in **"14_Competition_Workbook.xlsx"**, with three sheets in this order:
+Everything the organisers hand out goes in **"14_Competition_Workbook.xlsx"**, with four sheets in this order:
 - **Timetable:** each day as a grid of panels and 5-minute rows, with every flight's warm-up and competing time.
 - **Judges:** the paid-lunch count, things to check, every panel with its judges, and every judge's day.
 - **Competitors:** every flight in running order, then everyone A to Z.
+- **Medals:** when the medal ceremony is, and how many gold, silver and bronze medals to order, for each day and each class.
+
+## Medals
+**"15_Medals.csv"** has one row per class, with its day, flight group, entries, guests and the gold, silver and bronze medals it needs. The rules are in `docs/Scheduling_Rules.md`.

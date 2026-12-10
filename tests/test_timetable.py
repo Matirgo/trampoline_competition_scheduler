@@ -7,7 +7,7 @@ from trampoline_scheduler.settings import (
     DaySettings, FlightSettings, JudgingSettings, Settings, TimingSettings, VenueSettings, minutes_of,
 )
 from trampoline_scheduler.timetable import (
-    build_timetable, competing_minutes, timetable_rows,
+    build_timetable, competing_minutes, competing_window, timetable_rows,
 )
 
 EARLIEST = JudgingSettings(goal="finish_earliest")
@@ -52,7 +52,8 @@ def test_flights_stay_inside_the_day_and_out_of_the_break(sample):
     timetable, plan = sample
     t = timetable.settings.timings
     first = minutes_of(plan.day.start) + t.setup_minutes + t.general_warmup_minutes
-    last = minutes_of(plan.day.end) - t.setdown_minutes
+    # The only day is the last, so it ends with set-down and the medal ceremony.
+    last = minutes_of(plan.day.end) - t.setdown_minutes - t.medal_ceremony_minutes
     for flight in plan.flights:
         assert first <= flight.warmup_start and flight.end <= last
         if plan.break_start is not None:
@@ -171,7 +172,7 @@ def test_finish_earliest_uses_the_minimum_time():
 def test_a_tight_day_is_reported():
     # 45 minutes of competing time: 15 warming up and 30 competing, so 2 minutes each.
     settings = Settings(venue=VenueSettings(trampolines=1, ultimates=()),
-                        days=(DaySettings(name="Friday", start="17:00", end="19:15", has_break=False),))
+                        days=(DaySettings(name="Friday", start="17:00", end="19:30", has_break=False),))
     timetable, plan = plan_for(entrants("Novice Men", 15), settings)
     assert plan.below_preferred
     assert any(issue == "Tight day" for issue, _ in timetable.notes)
@@ -234,7 +235,7 @@ def test_the_timetable_rows_include_the_day_wide_activities():
     assert plan.break_start is not None
     activities = [row["Activity"] for row in timetable_rows(timetable)]
     assert activities[:2] == ["Set-up", "General warm-up"]
-    assert activities[-1] == "Set-down"
+    assert activities[-2:] == ["Set-down", "Medal ceremony"]
     assert {"Break", "Warm-up after break", "Warm-up", "Competing"} <= set(activities)
 
 
@@ -321,3 +322,24 @@ def test_as_a_last_resort_other_classes_carry_on_after_the_elites_and_it_is_flag
     timetable, plan = plan_for(rows, settings)
     assert not plan.unplaced and plan.walkout_start is not None
     assert [issue for issue, _ in timetable.notes] == ["Classes after the elites"]
+
+
+def test_the_medal_ceremony_follows_set_down_on_the_last_day_only():
+    settings = Settings(days=(DaySettings(name="Saturday"), DaySettings(name="Sunday")),
+                        venue=VenueSettings(trampolines=1, dmt_panels=0, tumbling_panels=0),
+                        timings=TimingSettings(setdown_minutes=20, medal_ceremony_minutes=45))
+    timetable = build_timetable(groups_for(entrants("Novice Men", 10) + entrants("Elite Men", 5, start_id=100),
+                                           settings), settings)
+    saturday, sunday = timetable.days
+    activities = {plan.day.name: [(row["Start"], row["End"], row["Activity"]) for row in timetable_rows(timetable)
+                                  if row["Day"] == plan.day.name and row["Panel"] == "All panels"]
+                  for plan in timetable.days}
+    assert "Medal ceremony" not in [a for _, _, a in activities["Saturday"]]
+    set_down, ceremony = activities["Sunday"][-2:]
+    assert set_down[2] == "Set-down" and ceremony[2] == "Medal ceremony"
+    assert set_down[1] == ceremony[0]
+    assert minutes_of(ceremony[1]) - minutes_of(ceremony[0]) == 45
+    assert minutes_of(set_down[1]) - minutes_of(set_down[0]) == 20
+    # Only the last day keeps room for the ceremony at the end.
+    assert competing_window(sunday.day, settings)[1] == minutes_of(sunday.day.end) - 65
+    assert competing_window(saturday.day, settings)[1] == minutes_of(saturday.day.end) - 20

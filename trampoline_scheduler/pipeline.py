@@ -18,6 +18,7 @@ from .flight_groups import build_flight_groups, flight_table
 from .judging import PREFERENCES_FILE, assign_judges, day_rater, day_staffing, judge_rows, load_preferences, panel_rows
 from .judging_report import build_judging_report, write_judging_report
 from .load import apply_competitor_types, duplicate_rows, read_csv, read_trampoline_export, write_csv
+from .medals import count_medals, medal_rows, medal_totals
 from .organise import organise_by_discipline
 from .people import build_people, people_table
 from .settings import load_settings
@@ -44,6 +45,7 @@ OUTPUT_FILES = {
     "judging_panels": "12_Judging_Panels.csv",
     "judge_days": "13_Judges.csv",
     "competition_workbook": "14_Competition_Workbook.xlsx",
+    "medals": "15_Medals.csv",
 }
 
 
@@ -55,6 +57,7 @@ class PipelineResult:
     judging_report: object = None
     timetable: object = None
     judging: object = None
+    medals: object = None
 
     def path(self, name):
         return self.output_dir / OUTPUT_FILES[name]
@@ -105,6 +108,8 @@ def run(data_dir="data", output_dir=None,
               out["match_report"])
     if not report.is_clean:
         logger.warning("%d records need checking. See %s.", len(report.rows()), out["match_report"].name)
+    for name, club, detail in report.synchro_levels_apart:
+        logger.warning("Check this synchro gymnast: %s (%s): %s.", name, club, detail)
 
     # 09: do we have enough judges? Counted for each flight group: a class, or
     # small classes merged into one flight.
@@ -144,8 +149,16 @@ def run(data_dir="data", output_dir=None,
     # 10: every flight, with merged flights, in competing order.
     write_csv(pd.DataFrame(flight_table(groups)), out["flight_groups"])
 
-    # 14: the competition workbook: timetable, judges and competitors.
-    write_competition_workbook(out["competition_workbook"], timetable, judging)
+    # 15: the medals each class needs. Written before 14, which shows them too.
+    medals = count_medals(timetable, people)
+    write_csv(pd.DataFrame(medal_rows(medals)), out["medals"])
+    totals = medal_totals(medals)
+    logger.info("Medals to order: %d gold, %d silver and %d bronze, %d in all.",
+                totals["Gold"], totals["Silver"], totals["Bronze"], totals["Total"])
+
+    # 14: the competition workbook: timetable, judges, competitors and medals.
+    write_competition_workbook(out["competition_workbook"], timetable, judging, medals)
 
     return PipelineResult(output_dir=output_dir, people=people, match_report=report,
-                          judging_report=judging_report, timetable=timetable, judging=judging)
+                          judging_report=judging_report, timetable=timetable, judging=judging,
+                          medals=medals)

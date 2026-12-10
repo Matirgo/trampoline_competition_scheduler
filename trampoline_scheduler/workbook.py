@@ -1,6 +1,7 @@
 """
-The competition workbook: the timetable, the judging panels and the
-competitors, each on its own sheet of one Excel file, in that order.
+The competition workbook: the timetable, the judging panels, the
+competitors and the medals, each on its own sheet of one Excel file, in that
+order.
 
 The look follows the timetables organisers already use: every panel has its
 own colour, used for its column on the timetable, its judging panels and its
@@ -8,12 +9,14 @@ flights. Competing is the darker shade and warm-up the lighter one.
 
 - Timetable: each day as a grid, with panels across and times down in
   5-minute rows. Each flight's warm-up and competing time is a block on its
-  panel. Set-up, warm-ups, the break, the Elite Walkout and set-down run
-  across every panel.
+  panel. Set-up, warm-ups, the break, the Elite Walkout, set-down and the
+  medal ceremony run across every panel.
 - Judges: the number of people judging each day (the paid lunches), anything
   to check, every panel with its judges' roles across, and every judge's day.
 - Competitors: a card for every flight group, with its flights and their
   competitors in competing order, then every competitor A to Z.
+- Medals: how many gold, silver and bronze medals to order, for each day and
+  for each class.
 """
 
 import unicodedata
@@ -22,6 +25,7 @@ import pandas as pd
 
 from .judging import judge_rows
 from .levels import LEVEL_NAMES
+from .medals import MEDALS, medal_totals
 from .settings import minutes_of
 from .timetable import DMT, TRAMPOLINE, TUMBLING, clock, day_wide_events, venue_panels
 
@@ -48,12 +52,14 @@ DAY_WIDE = {
     "Elite Walkout": ("ELITE WALKOUT", "#B6D7A8"),
     "Warm-up after break": ("Warm-Up After Lunch", GREY),
     "Set-down": ("Set-down", "#EAD1DC"),
+    "Medal ceremony": ("MEDAL CEREMONY", "#FFE599"),
 }
 TITLE = "#EA9999"
 SECTIONS = {"TRI": ("TRAMPOLINE", "#CFE2F3"), "TRS": ("SYNCHRO", "#D0E0E3"),
             "DMT": ("DMT", "#EAD1DC"), "TUM": ("TUMBLING", "#D9D2E9")}
 FLAG = "#FFEB9C"
 EMPTY = "#FFC7CE"
+MEDAL_COLOURS = {"Gold": "#FFE599", "Silver": "#D9D9D9", "Bronze": "#F9CB9C", "Total": GREY}
 
 # Roles left to right on a judging panel.
 ROLE_COLUMNS = ("cjp", "execution", "dd", "hd", "desync", "time_of_flight",
@@ -121,13 +127,15 @@ def _things_to_check(sheet, row, last_col, notes, formats):
     return row
 
 
-def write_competition_workbook(path, timetable, judging):
-    """Write the Timetable, Judges and Competitors sheets."""
+def write_competition_workbook(path, timetable, judging, medals=None):
+    """Write the Timetable, Judges and Competitors sheets, then Medals if `medals` (ClassMedals) is given."""
     with pd.ExcelWriter(path, engine="xlsxwriter") as writer:
         formats = _Formats(writer.book)
         _timetable_sheet(writer.book, timetable, formats)
         _judges_sheet(writer.book, timetable, judging, formats)
         _competitors_sheet(writer.book, timetable, formats)
+        if medals is not None:
+            _medals_sheet(writer.book, medals, formats, _ceremony(timetable))
 
 
 # ---------------------------------------------------------------------------
@@ -493,3 +501,97 @@ def _card(sheet, row, col, group, flights, formats):
         for offset in range(3):
             sheet.write_blank(row, col + offset, None, formats.get(top=1))
     return row
+
+
+# ---------------------------------------------------------------------------
+# Medals
+# ---------------------------------------------------------------------------
+
+MEDAL_HEADERS = ("Class", "Flight Group", "Entries", "Guests", *MEDALS, "Total")
+MEDAL_WIDTHS = (24, 36, 9, 9, 9, 9, 9, 9)
+
+
+def _ceremony(timetable):
+    """"Sunday 16:15 - 16:45" for the medal ceremony, or None if it isn't on the timetable."""
+    for plan in timetable.days:
+        for start, end, activity in day_wide_events(plan, timetable.settings):
+            if activity == "Medal ceremony":
+                return f"{plan.day.name} {clock(start)} - {clock(end)}"
+    return None
+
+
+def _medals_sheet(book, medals, formats, ceremony=None):
+    sheet = book.add_worksheet("Medals")
+    for col, width in enumerate(MEDAL_WIDTHS):
+        sheet.set_column(col, col, width)
+    last_col = len(MEDAL_HEADERS) - 1
+    first_medal = MEDAL_HEADERS.index(MEDALS[0])
+    sheet.fit_to_pages(1, 0)
+    _merge(sheet, 0, 0, 0, last_col, "MEDALS", formats.bar(TITLE, 25))
+    sheet.set_row(0, 40)
+    _merge(sheet, 1, 0, 1, last_col,
+           "Each class gives gold, silver and bronze, or fewer if it has fewer than three entries. Merged "
+           "classes still each get their own medals. Guests don't count. Every synchro place needs two "
+           "medals, one for each gymnast.", formats.note)
+    sheet.set_row(1, 30)
+
+    days = list(dict.fromkeys(m.day for m in medals))
+    number = formats.get(border=1, align="center")
+    bold_number = formats.get(border=1, align="center", bold=True)
+
+    def medal_headers(row, first_label):
+        _merge(sheet, row, 0, row, first_medal - 1, first_label, formats.header)
+        for col, header in enumerate(MEDAL_HEADERS[first_medal:], start=first_medal):
+            sheet.write(row, col, header, formats.get(bold=True, border=1, align="center",
+                                                      bg_color=MEDAL_COLOURS[header]))
+
+    def totals_row(row, label, chosen, bold=False):
+        _merge(sheet, row, 0, row, first_medal - 1, label, formats.get(border=1, bold=bold))
+        totals = medal_totals(chosen)
+        for col, header in enumerate(MEDAL_HEADERS[first_medal:], start=first_medal):
+            sheet.write(row, col, totals[header], bold_number if bold else number)
+
+    row = 3
+    if ceremony:
+        sheet.write(row, 0, "Medal ceremony", formats.heading)
+        sheet.write(row, 1, f"{ceremony}, straight after set-down", formats.get(bold=True))
+        row += 2
+    sheet.write(row, 0, "Medals to order", formats.heading)
+    row += 1
+    medal_headers(row, "Day")
+    row += 1
+    for day in days:
+        totals_row(row, day, [m for m in medals if m.day == day])
+        row += 1
+    if len(days) != 1:
+        totals_row(row, "All days", medals, bold=True)
+        row += 1
+
+    for day in days:
+        row += 1
+        _merge(sheet, row, 0, row, last_col, f"{day.upper()} MEDALS", formats.bar(TITLE, 20))
+        sheet.set_row(row, 30)
+        row += 1
+        for discipline, (section, colour) in SECTIONS.items():
+            mine = [m for m in medals if m.day == day and m.discipline == discipline]
+            if not mine:
+                continue
+            row += 1
+            _merge(sheet, row, 0, row, last_col, section, formats.bar(colour, 14))
+            sheet.set_row(row, 22)
+            row += 1
+            for col, header in enumerate(MEDAL_HEADERS):
+                sheet.write(row, col, header, formats.get(bold=True, border=1, align="center",
+                                                          bg_color=MEDAL_COLOURS.get(header, GREY)))
+            row += 1
+            for m in mine:
+                sheet.write(row, 0, m.class_name, formats.cell)
+                sheet.write(row, 1, m.flight_group, formats.get(border=1, valign="top", text_wrap=True))
+                sheet.write(row, 2, m.entries, number)
+                sheet.write(row, 3, m.guests or "", number)
+                for col, medal in enumerate(MEDALS, start=first_medal):
+                    sheet.write(row, col, m.count(medal) or "", number)
+                sheet.write(row, last_col, m.total, bold_number)
+                row += 1
+            totals_row(row, f"{section if section == 'DMT' else section.title()} total", mine, bold=True)
+            row += 1

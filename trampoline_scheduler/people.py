@@ -237,6 +237,7 @@ class MatchReport:
     duplicate_competitors: list = field(default_factory=list)
     duplicate_judges: list = field(default_factory=list)
     unknown_levels: list = field(default_factory=list)
+    synchro_levels_apart: list = field(default_factory=list)
 
     @property
     def is_clean(self):
@@ -250,6 +251,7 @@ class MatchReport:
             ("Same name and club entered twice in one discipline", self.duplicate_competitors),
             ("Same name and club in the judge file twice", self.duplicate_judges),
             ("Class has no level", self.unknown_levels),
+            ("Synchro gymnast in levels more than one apart", self.synchro_levels_apart),
         ]
         return [
             {"Issue": issue, "Name": name, "Club": club, "Detail": detail}
@@ -338,7 +340,31 @@ def build_people(competitors, judges, settings=None):
             report.competitors_without_judging.append(
                 (person.name, person.club, f"Possible match: {hint}" if hint else ""))
 
+    for person in people.values():
+        detail = synchro_levels_apart(person)
+        if detail:
+            report.synchro_levels_apart.append((person.name, person.club, detail))
+
     return people, report
+
+
+# A synchro gymnast in two levels should be in levels at most this far apart.
+SYNCHRO_LEVEL_GAP = 1
+
+
+def synchro_levels_apart(person):
+    """
+    A note if a synchro gymnast is entered in levels more than one apart, or
+    None. Entering the same level twice, or two levels next to each other, is
+    fine. This is only flagged for the organisers to decide on; the entries
+    are still scheduled.
+    """
+    entries = {e.level: e.class_name for e in person.entries if e.discipline == "TRS" and e.level is not None}
+    if len(entries) < 2 or max(entries) - min(entries) <= SYNCHRO_LEVEL_GAP:
+        return None
+    classes = " and ".join(entries[level] for level in sorted(entries))
+    return (f"Entered in {classes}. Synchro gymnasts are usually at most one level apart, "
+            "so check with the organisers. Both entries are still scheduled")
 
 
 def _possible_match(person, unmatched_judges, cutoff=0.85):

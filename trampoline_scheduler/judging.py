@@ -46,7 +46,7 @@ from .eligibility import can_fill
 from .levels import LEVEL_NAMES
 from .people import person_key
 from .settings import FEWEST_JUDGES, PANEL_ROLES, Settings
-from .timetable import afternoon_start, clock
+from .timetable import afternoon_start, apply_competing_order, clock
 
 # Roles in the order they're filled.
 ROLE_ORDER = ("cjp", "dd", "execution", "hd", "desync", "time_of_flight", "marshal",
@@ -210,9 +210,16 @@ def _merged(intervals):
 def _has_break(busy, windows, minutes):
     """
     Whether the judge has `minutes` in a row free in one of the windows, or is
-    busy for so little of the day that they don't need a break.
+    busy for so little of the day that they don't need a break. The lunch
+    break, between the two windows, doesn't count as busy, even on a panel
+    split around it.
     """
-    if sum(e - s for s, e in _merged(busy)) < BREAK_NEEDED_AFTER:
+    counted = busy
+    if len(windows) == 2:
+        lunch_start, lunch_end = windows[0][1], windows[1][0]
+        counted = [part for s, e in busy for part in ((s, min(e, lunch_start)), (max(s, lunch_end), e))
+                   if part[1] > part[0]]
+    if sum(e - s for s, e in _merged(counted)) < BREAK_NEEDED_AFTER:
         return True
     for start, end in windows:
         times = sorted((max(s, start), min(e, end)) for s, e in busy if s < end and e > start)
@@ -350,13 +357,18 @@ def _day_places(day_plan, settings):
 
 
 def _front_load_judges(day_plan, judged):
-    """Move competitors who judge later that day to the front of their flight."""
+    """
+    Move competitors who judge later that day to the front of their flight.
+    A competitor in two places at once stays first or last, as the timetable
+    fixed them.
+    """
     for flight in day_plan.flights:
         def judges_later(entry):
             return any(any(place.start >= flight.end for place in judged.get(key, ()))
                        for key in entry.person_keys)
         entries = flight.group.flights[flight.number - 1]
         entries.sort(key=lambda entry: not judges_later(entry))
+    apply_competing_order(day_plan.flights)
 
 
 def fill_day(day_plan, people, settings, preferences=None):
