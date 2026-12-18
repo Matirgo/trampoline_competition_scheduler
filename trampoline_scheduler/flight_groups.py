@@ -150,6 +150,7 @@ def build_flight_groups(people, settings=None):
     """Every flight group in the competition, in discipline and level order."""
     settings = settings or Settings()
     pinned = {name: day.name for day in settings.days for name in day.classes}
+    pinned.update({fix.class_name: fix.day for fix in settings.fixed if fix.day})
     all_classes = class_flights(people, settings.flights)
     judges = judges_available(people, settings)
     groups = []

@@ -24,21 +24,29 @@
 #                 break_earliest and break_latest (see [timings]).
 #   classes:      ClassNames that must run on this day. Leave out to let the
 #                 scheduler decide.
-#   setup:        first day only: false if set-up was done the day before, so
-#                 the day starts with the general warm-up. Default true. Later
-#                 days only have set-up if the day before has setdown = true.
-#   setdown:      true if the trampolines are set down at the end of this day,
-#                 before the next. Usually not needed. Default false. Leave it
-#                 out of the last day, which always ends with set-down.
-#   setdown_minutes: how long that set-down takes, 5 to 30, as it can be a
-#                 smaller job. Default: [timings] setdown_minutes.
+#   setup:        "during" (on the timetable), "before" (done before the day,
+#                 shown as a note) or "none" (the trampolines are already up).
+#                 Default: "during" on the first day; on a later day "during"
+#                 after a day with setdown = true, otherwise "none".
+#   setup_minutes: how long that set-up takes, 5 to 180. Default: [timings]
+#                 setup_minutes.
+#   setdown:      true for a job at the end of this day, before the next.
+#                 Usually not needed. Default false. Leave it out of the last
+#                 day, which always ends with set-down.
+#   setdown_kind: "full", "partial" or "move". Default "full".
+#   setdown_label: your wording for it on the timetable, such as "Move
+#                 trampolines to hall 2". Default: the usual wording.
+#   setdown_when: "during" (straight after the day's last flight) or "after"
+#                 (once competing is over, shown as a note). Default "during".
+#   setdown_minutes: how long it takes, 5 to 180, as it can be a smaller job.
+#                 Default: [timings] setdown_minutes.
 [[days]]
 name = "Saturday"
 start = "09:00"
-end = "18:00"
+end = "17:00"
 # break_start = "13:00"
 # classes = ["Elite Men", "Elite Women"]
-# setup = false           # Only if the trampolines are put up the day before. First day only.
+# setup = "before"        # Only if the trampolines are put up the day before.
 
 # More days, for example:
 # [[days]]
@@ -47,6 +55,7 @@ end = "18:00"
 # end = "21:00"
 # has_break = false
 # setdown = true          # Only if the trampolines come down before Saturday.
+# setdown_kind = "partial"
 # setdown_minutes = 10
 #
 # [[days]]
@@ -55,16 +64,78 @@ end = "18:00"
 # end = "17:00"
 
 # ---------------------------------------------------------------------------
+# Medals
+# ---------------------------------------------------------------------------
+# Each class gives gold, silver and bronze, or fewer with fewer entries.
+[medals]
+guests_get_medals = false     # true to count guests, and give them medals.
+competition = "open"          # "open": every club can medal. "closed": only closed_clubs can, in the closed results.
+# closed_clubs = ["DCU", "UCD"]
+# ceremonies = "both"         # Closed only. "open", "closed" (one ceremony per class) or "both" (two per class).
+# medals_for = "both"         # With two ceremonies: "both", "open" or "closed" get medals. The other may
+                              # present something else instead.
+
+# ---------------------------------------------------------------------------
+# Display
+# ---------------------------------------------------------------------------
+# Clubs perform a display routine. It takes the whole floor. Leave enabled =
+# false for no display. See docs/Scheduling_Rules.md for every setting.
+[display]
+enabled = false
+# clubs = ["DCU", "UCD"]       # The clubs entering, at most one entry each.
+# day = "Sunday"               # Default: the last day.
+# start = "15:00"              # When the display starts. Default: the end of the day, before set-down.
+# minutes_per_club = 10        # 5 to 15. Or minutes = 60 for a fixed length.
+# warmup_minutes = 15          # Or warmup_minutes_per_club = 3. Default none.
+# setup_minutes = 10           # 0 to 60.
+# setup_floor = "free_bouncing"  # "closed" (default), "free_bouncing" or "competing".
+# setup_trampolines = [3]      # For free bouncing.
+# setdown_minutes = 10         # 0 to 60. setdown_floor and warmup_floor work the same way.
+# judges = 5                   # Head judge included.
+# judge_choice = "random"      # Or "blank" to fill in by hand.
+# head_judge = "auto"          # Or a name from the judge file.
+
+# ---------------------------------------------------------------------------
+# Fixed classes
+# ---------------------------------------------------------------------------
+# Fix a class where you want it, then make the timetable again. Everything is
+# optional except the class. A time that can't be kept moves to the nearest
+# time that works, and is flagged.
+#   day:         the day it runs.
+#   start:       the exact time it starts. Or not_before and/or not_after.
+#   time_is:     "competing" (default) or "warmup": which start the times mean.
+#   panel:       such as "Trampoline 2".
+#   after:       a class it follows. after_how = "next" for straight after it
+#                on the same trampoline, or "later" (default) for any time
+#                once it has finished, on any trampoline.
+# [[fixed]]
+# class = "Novice Men"
+# start = "10:30"
+#
+# [[fixed]]
+# class = "Elite Women"
+# after = "Elite Men"
+# after_how = "next"
+
+# ---------------------------------------------------------------------------
+# Dates
+# ---------------------------------------------------------------------------
+[competition]
+# first_date = "2027-03-13"     # The first day's date, so the workbook gives every day's date.
+days_not_consecutive = false   # true if the days have gaps, such as Friday and Sunday. Sunday to Monday is consecutive.
+
+# ---------------------------------------------------------------------------
 # Times with no competing
 # ---------------------------------------------------------------------------
 [timings]
-setup_minutes = 30                # At the start of each day that has set-up. Default 30.
+setup_minutes = 30                # At the start of each day that has set-up. 5 to 180. Default 30.
 general_warmup_minutes = 30       # Everyone warms up at the start of the day. Default 30.
 break_minutes = 60                # Usually 30 or 60. Default 60.
 after_break_warmup_minutes = 15   # Set to 0 for no warm-up after the break. Default 15.
 elite_walkout_minutes = 5         # On a day with Elite or Elite-Pro, they walk out straight after the
-                                  # break, then the first elite flight warms up. 0 for none. Default 5.
-setdown_minutes = 15              # At the end of the last day, before the medal ceremony. 15 to 30. Default 15.
+                                  # break, then the first elite flight warms up. 0 for none,
+                                  # otherwise 5 to 15. Default 5.
+setdown_minutes = 15              # At the end of the last day, before the medal ceremony. 5 to 180. Default 15.
 medal_ceremony_minutes = 30       # Straight after set-down on the last day, ending the competition.
                                   # 30 to 60. Default 30.
 break_earliest = "12:00"          # The break starts between these two times,
@@ -118,6 +189,11 @@ goal = "fewest_judges"
 judge_breaks = true
 # The shortest time off that counts as a break. Default 30.
 judge_break_minutes = 30
+
+# Whether a CJP, DD or Execution place may go, as a last resort, to a judge
+# below the level the class needs. With false, such a place is left empty,
+# and Things to check compares what allowing them would give. Default true.
+allow_below_level = true
 
 # Judges assemble at their panel this many minutes before its first flight
 # competes. Default 5.

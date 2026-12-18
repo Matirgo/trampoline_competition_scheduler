@@ -119,3 +119,35 @@ def test_synchro_alongside_individual_is_flagged_when_it_can_t_be_avoided():
     assert not day.unplaced
     assert synchro_alongside(day.flights)
     assert "Synchro alongside individual" in issues(timetable)
+
+
+def test_others_after_lunch_still_get_the_warm_up_after_the_break():
+    from test_timetable import plan_for
+    from trampoline_scheduler.settings import FlightSettings, Settings, VenueSettings
+    from trampoline_scheduler.timetable import elite_free_bouncing, timetable_rows
+
+    settings = Settings(venue=VenueSettings(trampolines=2, ultimates=(1,)),
+                        flights=FlightSettings(merge_small_flights=False))
+    rows = (entrants("Novice Women", 15) + entrants("Novice Men", 15, start_id=100)
+            + entrants("Intermediate Women", 15, start_id=200) + entrants("Intermediate Men", 15, start_id=300)
+            + entrants("Intervanced Women", 15, start_id=400) + entrants("Intervanced Men", 15, start_id=600)
+            + entrants("Advanced Women", 15, start_id=700) + entrants("Elite Women", 12, start_id=500))
+    timetable, plan = plan_for(rows, settings)
+    assert any(f.group.level < 5 and f.warmup_start > plan.break_start for f in plan.flights)
+    assert "Warm-up after break" in [r["Activity"] for r in timetable_rows(timetable)]
+    assert elite_free_bouncing(plan, settings) == []
+
+
+def test_trampolines_next_to_the_elites_stay_closed(monkeypatch):
+    from types import SimpleNamespace
+
+    from trampoline_scheduler.settings import Settings, VenueSettings
+    from trampoline_scheduler.timetable import Panel, elite_free_bouncing
+
+    settings = Settings(venue=VenueSettings(trampolines=5, ultimates=(3,)))
+    elite = SimpleNamespace(group=SimpleNamespace(classes=[], level=5, discipline="TRI"),
+                            panel=Panel("Trampoline", 3, True), warmup_start=780, start=795, end=840)
+    plan = SimpleNamespace(break_start=660, walkout_start=720, flights=[elite], unused_trampolines=[])
+    monkeypatch.setattr("trampoline_scheduler.timetable.is_elite", lambda group: True)
+    # Elites on trampoline 3: trampolines 2 and 4 stay closed, 1 and 5 are open.
+    assert [n for _, _, n in elite_free_bouncing(plan, settings)] == [1, 5]

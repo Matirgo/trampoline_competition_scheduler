@@ -250,13 +250,13 @@ def _write_summary(writer, report, formats):
         row += 1
 
     row += 1
-    sheet.write(row, 0, "Judges available each day", formats["heading"])
+    sheet.write(row, 0, "Judges Available Each Day", formats["heading"])
     row += 1
     row = _table(sheet, row, ["Day", "Available"],
                  [(day, len(report.available_judges(day))) for day in settings.day_names],
                  formats, [], {1: formats["number"]})
 
-    sheet.write(row, 0, "Judges who could fill each role, per discipline", formats["heading"])
+    sheet.write(row, 0, "Judges Who Could Fill Each Role, per Discipline", formats["heading"])
     row += 1
     disciplines = [d for d in DISCIPLINE_ORDER if any(n.discipline == d for n in report.classes)]
     roles = [r for r in PANEL_ROLES if any(c.role == r for c in report.role_counts)]
@@ -277,7 +277,7 @@ def _write_summary(writer, report, formats):
     if report.shortages:
         rows = [(c.needs.name, PANEL_ROLES[c.role], c.needed, len(c.qualified), len(c.one_level_below))
                 for c in report.shortages]
-        row = _table(sheet, row, ["Class or merged flight", "Role", "Needed", "Qualified", "One level below"], rows,
+        row = _table(sheet, row, ["Class or Merged Flight", "Role", "Needed", "Qualified", "One Level Below"], rows,
                      formats, [], {2: formats["number"], 3: formats[SHORT], 4: formats["number"]})
     else:
         sheet.write(row, 0, "None. Every role in every class and merged flight has enough qualified judges.")
@@ -293,8 +293,8 @@ def _write_summary(writer, report, formats):
 
 def _write_by_class(writer, report, formats):
     sheet = writer.book.add_worksheet("By Class")
-    headers = ["Discipline", "Class or merged flight", "Entries", "Flights", "Judge level needed", "Role", "Needed",
-               "Qualified", "Status", "One level below", "Qualified judges"]
+    headers = ["Discipline", "Class or Merged Flight", "Entries", "Flights", "Judge Level Needed", "Role", "Needed",
+               "Qualified", "Status", "One Level Below", "Qualified Judges"]
     rows = []
     for count in report.role_counts:
         needs = count.needs
@@ -318,9 +318,9 @@ def _write_by_class(writer, report, formats):
 def _write_judges(writer, report, formats):
     sheet = writer.book.add_worksheet("Judges")
     days = report.settings.day_names
-    headers = ["Name", "Club", "Competes in", "Availability", *days, "CJP", "DD", "Execution", "HD",
+    headers = ["Name", "Club", "Competes In", "Availability", *days, "CJP", "DD", "Execution", "HD",
                "Time of Flight", "Desync", "Marshal", "Manual Scorekeeper", "Digital Scorekeeper",
-               "DMT", "Tumbling", "Preferred role", "Flight groups they could judge"]
+               "DMT", "Tumbling", "Preferred Role", "Flight Groups They Could Judge"]
     rows = []
     for person in report.judges:
         j = person.judging

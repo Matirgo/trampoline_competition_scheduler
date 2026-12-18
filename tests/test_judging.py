@@ -160,7 +160,7 @@ def test_a_judge_happy_to_judge_all_day_needs_no_break():
     person = people[person_key("Judge 0", "Panel Club")]
     day_plan = timetable.days[0]
     plain = _DayJudging(day_plan, people, settings, {})
-    happy = _DayJudging(day_plan, people, settings, {person.key: {"pref_all_day": 1}})
+    happy = _DayJudging(day_plan, people, settings, {person.key: {"pref_all_day": True}})
     whole_day = (0, 24 * 60)
     assert not plain.keeps_break(person, *whole_day)
     assert happy.keeps_break(person, *whole_day)
@@ -168,9 +168,10 @@ def test_a_judge_happy_to_judge_all_day_needs_no_break():
 
 def test_organiser_preferences_are_followed():
     judge_rows_ = [judge(n) for n in range(6)]
-    prefs = {person_key("Judge 5", "Panel Club"): {"pref_judge_chair": 1},
-             person_key("Judge 0", "Panel Club"): {"pref_judge_difficulty": 0, "pref_judge_form": 0,
-                                                   "pref_judge_chair": 0}}
+    prefs = {person_key("Judge 5", "Panel Club"): {"pref_judge_chair": "prefer"},
+             person_key("Judge 0", "Panel Club"): {"pref_judge_difficulty": "last_resort",
+                                                   "pref_judge_form": "last_resort",
+                                                   "pref_judge_chair": "last_resort"}}
     plan, _, _ = run(entrants("Novice Men", 5), judge_rows_, small_settings(), prefs)
     places = on_panel(plan, "Novice Men")
     assert places["cjp"].judge.name == "Judge 5"
@@ -215,7 +216,9 @@ def test_judging_is_used_to_choose_between_timetables():
     assert not rated.unfilled
 
 
-@pytest.mark.parametrize("cell, value", [("1", 1), ("0", 0), ("yes", 1), ("No", 0), ("", None), ("maybe", None)])
+@pytest.mark.parametrize("cell, value", [("Prefer", "prefer"), ("Never", "never"), ("1", "prefer"),
+                                         ("0", "last_resort"), ("yes", "prefer"), ("Normal", None), ("", None),
+                                         ("maybe", None)])
 def test_preferences_are_read_from_a_csv(tmp_path, cell, value):
     path = tmp_path / "prefs.csv"
     path.write_text(f"Name,Club,pref_judge_chair,other\nAnn Byrne,DCU,{cell},x\n", encoding="utf-8")
@@ -271,3 +274,31 @@ def test_a_shortage_a_class_has_on_its_own_does_not_hold_it_back():
     assert first.start == second.start
     assert not plan.unfilled
     assert {p.levels_below for p in plan.places if p.group.name == "Advanced Men"} == {3}
+
+
+def test_judges_below_the_level_needed_can_be_ruled_out():
+    from dataclasses import replace
+
+    elite = {"judge_chair": "Elite / 2", "judge_difficulty": "Elite / 2", "judge_form": "Elite / 2"}
+    judge_rows_ = ([judge(n, **elite) for n in range(2)]
+                   + [judge(2, judge_chair="Advanced / 3", judge_difficulty="Advanced / 3", judge_form="Advanced / 3")])
+    allowed, _, _ = run(entrants("Elite Men", 5), judge_rows_, small_settings())
+    assert not allowed.unfilled and any(p.levels_below for p in allowed.places)
+    settings = small_settings()
+    settings = replace(settings, judging=replace(settings.judging, allow_below_level=False))
+    only_qualified, _, _ = run(entrants("Elite Men", 5), judge_rows_, settings)
+    assert len(only_qualified.unfilled) == 1 and not any(p.levels_below for p in only_qualified.places)
+
+
+def test_with_only_qualified_judges_the_organisers_see_what_allowing_others_would_give():
+    from trampoline_scheduler.settings import read_settings_data, settings_from_data
+    from trampoline_scheduler.pipeline import run as run_pipeline
+
+    data = read_settings_data()
+    data.setdefault("judging", {})["allow_below_level"] = False
+    import tempfile
+    with tempfile.TemporaryDirectory() as folder:
+        result = run_pipeline("data", folder, settings=settings_from_data(data))
+    [summary] = [d for issue, d in result.timetable.notes if issue == "Judges below their level"]
+    assert summary.startswith("Only judges at the level needed: ") and "Allowing judges below it: " in summary
+    assert not any(p.levels_below for p in result.judging.places)

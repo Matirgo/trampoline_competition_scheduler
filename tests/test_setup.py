@@ -14,8 +14,10 @@ ONE_TRAMPOLINE = VenueSettings(trampolines=1, ultimates=(), dmt_panels=0, tumbli
 
 
 def test_a_day_has_set_up_unless_the_organisers_say_otherwise(tmp_path):
-    assert load_settings(write(tmp_path, '[[days]]\nname = "Saturday"\n')).days[0].setup
-    assert not load_settings(write(tmp_path, '[[days]]\nname = "Saturday"\nsetup = false\n')).days[0].setup
+    assert load_settings(write(tmp_path, '[[days]]\nname = "Saturday"\n')).days[0].setup == "during"
+    # false, as written before set-up could be chosen for every day, means done the day before.
+    assert load_settings(write(tmp_path, '[[days]]\nname = "Saturday"\nsetup = false\n')).days[0].setup == "before"
+    assert load_settings(write(tmp_path, '[[days]]\nname = "Saturday"\nsetup = "before"\n')).days[0].setup == "before"
 
 
 def test_without_set_up_the_day_starts_with_the_general_warm_up():
@@ -38,16 +40,16 @@ def test_with_set_up_the_day_starts_with_it():
 
 
 def test_the_form_can_leave_out_the_first_day_s_set_up():
-    days = [{"name": "Saturday", "start": "09:00", "end": "18:00", "has_break": True},
-            {"name": "Sunday", "start": "09:00", "end": "17:00", "has_break": True}]
-    saturday, sunday = settings_from_form(form_defaults() | {"days": days, "first_day_setup": False}).days
+    days = [{"name": "Saturday", "start": "09:00", "end": "18:00", "has_break": True, "setup": "before"},
+            {"name": "Sunday", "start": "09:00", "end": "17:00", "has_break": True, "setup": "none"}]
+    saturday, sunday = settings_from_form(form_defaults() | {"days": days}).days
     assert not needs_setup(saturday)
     assert not needs_setup(sunday, saturday)  # The trampolines stayed up overnight.
 
 
 def test_the_form_reads_the_first_day_s_set_up_from_the_settings_file():
-    assert form_defaults({"days": [{"name": "Saturday", "setup": False}]})["first_day_setup"] is False
-    assert form_defaults({})["first_day_setup"] is True
+    assert form_defaults({"days": [{"name": "Saturday", "setup": False}]})["days"][0]["setup"] == "before"
+    assert form_defaults({})["days"][0]["setup"] == "during"
 
 
 # ---------------------------------------------------------------------------
@@ -84,7 +86,35 @@ def test_over_three_days_each_day_follows_the_one_before():
                                                                                                    False]
 
 
-def test_set_up_can_only_be_set_for_the_first_day(tmp_path):
-    text = '[[days]]\nname = "Saturday"\n\n[[days]]\nname = "Sunday"\nsetup = true\n'
-    with pytest.raises(SettingsError, match="only has set-up when the day before ends with set-down"):
-        load_settings(write(tmp_path, text))
+def test_a_later_day_s_set_up_follows_the_day_before_unless_the_organisers_choose(tmp_path):
+    two_days = '[[days]]\nname = "Saturday"\n{saturday}\n[[days]]\nname = "Sunday"\n{sunday}\n'
+
+    def sunday_setup(saturday="", sunday=""):
+        return load_settings(write(tmp_path, two_days.format(saturday=saturday, sunday=sunday))).days[1].setup
+
+    assert sunday_setup() == "none"
+    assert sunday_setup(saturday="setdown = true") == "during"
+    # After a partial set-down or a move, the organisers decide.
+    assert sunday_setup(saturday='setdown = true\nsetdown_kind = "move"', sunday='setup = "none"') == "none"
+    assert sunday_setup(sunday='setup = "during"\nsetup_minutes = 10') == "during"
+    assert sunday_setup(saturday='setdown = true\nsetdown_when = "after"', sunday='setup = "before"') == "before"
+
+
+@pytest.mark.parametrize("text, message", [
+    ('setup = "sometimes"', "setup must be one of during, before, none"),
+    ('setup = "before"\nsetup_minutes = 10', 'only used with setup = "during"'),
+    ("setup_minutes = 185", "between 5 and 180"),
+])
+def test_unusable_set_ups_are_errors(tmp_path, text, message):
+    with pytest.raises(SettingsError, match=message):
+        load_settings(write(tmp_path, f'[[days]]\nname = "Saturday"\n{text}\n'))
+
+
+def test_a_day_s_set_up_can_take_its_own_time():
+    days = (DaySettings(name="Saturday", setdown=True, setdown_kind="partial"),
+            DaySettings(name="Sunday", end="17:00", setup="during", setup_minutes=90))
+    events, settings = day_events(days)
+    sunday = settings.days[1]
+    assert events["Sunday"][0] == "Set-up"
+    assert competing_window(sunday, settings)[0] == minutes_of("09:00") + 90 + 30
+    assert events["Saturday"][-1] == "Partial set-down"
