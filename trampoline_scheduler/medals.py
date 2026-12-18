@@ -7,9 +7,15 @@ Rules, agreed on 10 December 2026:
 - A class is its own medal group even when it is merged into a flight with
   other classes. Four merged classes of three still need twelve medals.
 - Guests don't count. They don't take a medal, and a class of two members and
-  a guest gives gold and silver only.
+  a guest gives gold and silver only. The organisers can choose to give
+  guests medals too (agreed 18 December 2026).
 - A synchro pair needs a medal for each gymnast, so every synchro place needs
   two medals.
+- In a closed competition (agreed 18 December 2026), only the closed clubs
+  can medal in the closed results. With two ceremonies per class, one open and
+  one closed, each gives its own medals, if the organisers choose medals for
+  it, so the count can double. The closed results count only the closed
+  clubs' entries, so a class can give fewer closed medals.
 """
 
 from dataclasses import dataclass
@@ -30,11 +36,28 @@ class ClassMedals:
     flight_group: str
     entries: int  # Every entry, guests included.
     guests: int
+    # Entries from the closed clubs (guests left out unless they get medals),
+    # and which results get medals.
+    closed_entries: int = 0
+    guests_get_medals: bool = False
+    open_medals: bool = True
+    closed_medals: bool = False
+
+    @property
+    def open_places(self):
+        """Places with a medal in the open results: up to three, one per entry that counts."""
+        counted = self.entries if self.guests_get_medals else self.entries - self.guests
+        return min(len(MEDALS), counted) if self.open_medals else 0
+
+    @property
+    def closed_places(self):
+        """Places with a medal in the closed results."""
+        return min(len(MEDALS), self.closed_entries) if self.closed_medals else 0
 
     @property
     def places(self):
-        """How many places get a medal: up to three, one for each entry that isn't a guest."""
-        return min(len(MEDALS), self.entries - self.guests)
+        """Places with a medal, across both results."""
+        return self.open_places + self.closed_places
 
     @property
     def per_place(self):
@@ -42,7 +65,8 @@ class ClassMedals:
         return GYMNASTS_PER_ENTRY.get(self.discipline, 1)
 
     def count(self, medal):
-        return self.per_place if MEDALS.index(medal) < self.places else 0
+        index = MEDALS.index(medal)
+        return self.per_place * ((index < self.open_places) + (index < self.closed_places))
 
     @property
     def total(self):
@@ -50,8 +74,16 @@ class ClassMedals:
 
 
 def guest_entries(people):
-    """The entry IDs of every guest entry."""
-    return {entry.entry_id for person in people.values() for entry in person.entries if entry.guest}
+    """
+    The entry IDs of every guest entry. A synchro pair with a guest in it is
+    a guest entry (agreed 18 December 2026), even if TrampOnline only marked
+    that gymnast as a guest in another of their entries.
+    """
+    guests = {entry.entry_id for person in people.values() for entry in person.entries if entry.guest}
+    guest_people = {person.name for person in people.values() if any(e.guest for e in person.entries)}
+    guests |= {entry.entry_id for person in people.values() for entry in person.entries
+               if entry.discipline == "TRS" and any(name in guest_people for name in entry.names)}
+    return guests
 
 
 def count_medals(timetable, people):
@@ -61,6 +93,8 @@ def count_medals(timetable, people):
     still counted, under the day they were given.
     """
     guests = guest_entries(people)
+    rules = timetable.settings.medals
+    closed = {c.casefold() for c in rules.closed_clubs}
     medals = []
     for plan in timetable.days:
         found = [(group, class_info) for group in plan.groups for class_info in group.classes]
@@ -76,6 +110,11 @@ def count_medals(timetable, people):
                 flight_group=group.name,
                 entries=len(entries),
                 guests=sum(1 for entry in entries if entry.entry_id in guests),
+                closed_entries=sum(1 for entry in entries if entry.club.casefold() in closed
+                                   and (rules.guests_get_medals or entry.entry_id not in guests)),
+                guests_get_medals=rules.guests_get_medals,
+                open_medals=rules.open_medals,
+                closed_medals=rules.closed_medals,
             ))
     return medals
 
@@ -92,16 +131,22 @@ def medal_totals(medals):
 
 
 def medal_rows(medals):
-    """One row per class, for 15_Medals.csv."""
-    return [{
+    """One row per class, for 15_Medals.csv. A closed competition adds each class's closed entries."""
+    closed = any(m.closed_medals for m in medals)
+    rows = [{
         "Day": m.day,
         "Discipline": m.discipline,
         "Class": m.class_name,
         "Flight Group": m.flight_group,
         "Entries": m.entries,
         "Guests": m.guests,
+        "Closed Entries": m.closed_entries,
         "Places With Medals": m.places,
         "Medals per Place": m.per_place,
         **{medal: m.count(medal) for medal in MEDALS},
         "Total": m.total,
     } for m in medals]
+    if not closed:
+        for row in rows:
+            del row["Closed Entries"]
+    return rows

@@ -11,21 +11,28 @@ The rules the scheduler follows, agreed on 8 December 2026. They build on the id
 - the competition workbook (`14_Competition_Workbook.xlsx`)
 - the medal count (`15_Medals.csv`)
 - a class's flights across the break, and the last resort of a competitor in two places at once (10 December 2026)
+- days and dates, set-up and end-of-day jobs for every day (18 December 2026)
+- who is who for people sharing a name and club, and P / X judge preferences with a strength (18 December 2026)
+- organisers fixing classes and making the timetable again (18 December 2026)
+- the display and its judges (`16_Display_Judges.csv`, 18 December 2026)
+- the preference choices, elite-only afternoons, the walkout choice, judges below their level, and medals for guests and closed competitions (18 December 2026)
 
 ## The Competition Day
 - A competition runs for one day, two days (Saturday and Sunday), or three (Friday evening, Saturday and Sunday).
 - Each day has a start and end time. Nobody competes during:
-  - set-up at the start of the day (default 30 minutes). **When set-up is needed** (agreed 10 December 2026):
-    - the first day has set-up, unless it's done the day before. Then the organisers leave it out (`setup = false`), and the day starts with the general warm-up
-    - a later day only has set-up if the trampolines were set down at the end of the day before. Usually they stay up overnight, so later days start with the general warm-up
+  - set-up at the start of the day (default 30 minutes, 5 to 180). **When set-up is needed** (agreed 10 December 2026, changed 18 December 2026): the organisers choose for each day: set-up on the day, done before the day, or not needed.
+    - by default the first day has set-up on the day, and a later day has it only after an end-of-day job the day before. Usually the trampolines stay up overnight, so later days start with the general warm-up
+    - after a partial set-down or a move, the organisers decide whether the next day needs set-up, as sometimes it does and sometimes it doesn't
+    - set-up done before the day takes no competition time. It is a note on the timetable, and the day starts with the general warm-up
   - the general warm-up after set-up (default 30 minutes)
   - the break (default 60 minutes, usually 30 or 60)
-  - the warm-up after the break (default 15 minutes)
-  - set-down straight after the last flight, on the last day (default 15 minutes, 15 to 30)
-  - **Set-down between days** (agreed 10 December 2026): usually the trampolines stay up between days, so earlier days have no set-down. The organisers can ask for one after a particular day (`setdown = true` on that day), and choose how long it takes (`setdown_minutes`, 5 to 30, default the usual set-down), as it can be a smaller job. It goes straight after that day's last flight.
+  - the warm-up after the break (default 15 minutes). **Not needed when only the elites compete after lunch** (agreed 18 December 2026): then every trampoline at least one away from the elites is open for free bouncing while they compete. With the elites on trampoline 1, trampoline 2 stays closed and the rest are open.
+  - set-down straight after the last flight, on the last day (default 15 minutes, 5 to 180)
+  - **The end of a day** (agreed 10 December 2026, extended 18 December 2026): usually the trampolines stay up between days, so earlier days have no set-down. After any day but the last, the organisers can ask for a full set-down, a partial set-down or a move of the equipment (`setdown = true`, `setdown_kind`), in their own wording (`setdown_label`), taking 5 to 180 minutes (`setdown_minutes`, default the usual set-down). On the competition day, it goes straight after that day's last flight. Done after competing is over (`setdown_when = "after"`), it takes no competition time and is a note on the timetable.
+- **Days and dates** (agreed 18 December 2026): the organisers choose 1 to 7 days (default 1) and the day of the week for each. The suggested days are Saturday; Saturday and Sunday; Friday to Sunday; then back through the week. Days must be consecutive, and Sunday to Monday counts. Days that aren't consecutive need `[competition] days_not_consecutive = true` (a checkbox in the app), and the app then asks about set-down and set-up for each gap. With `[competition] first_date`, each day's date is written in the workbook and the timetable file.
   - on the last day only, the medal ceremony straight after set-down (default 30 minutes, 30 to 60, `medal_ceremony_minutes`). It ends the competition, however many days it runs, and ends at the last day's end time.
 - There is one break a day, around the middle. The scheduler places it between 12:00 and 13:30 unless the organisers set a time.
-- **Elite Walkout** (added 9 December 2026): on a day with individual Elite or Elite-Pro and a break, every Elite and Elite-Pro competitor walks out straight after the break (default 5 minutes, `elite_walkout_minutes`, 0 for none). The first elite flight warms up straight after the walkout, while every other panel has its warm-up after the break. Elite and Elite-Pro usually follow each other on one panel, rarely two.
+- **Elite Walkout** (added 9 December 2026): on a day with individual Elite or Elite-Pro and a break, every Elite and Elite-Pro competitor walks out straight after the break (default 5 minutes, `elite_walkout_minutes`: the organisers choose whether there is one and how long, 5 to 15 minutes, or 0 for none, agreed 18 December 2026). With no walkout, the elites still go first after the break. The first elite flight warms up straight after the walkout, while every other panel has its warm-up after the break. Elite and Elite-Pro usually follow each other on one panel, rarely two.
   - A day with elites but no break, such as a Friday evening, has no walkout, and that is flagged.
 - **Elites at the end of the day:** ideally the elites compete on their own, with every other class finished before the break. If that can't be done, other classes run alongside the elites. Only as a last resort do other classes carry on after the elites finish. Each case is flagged. The break can move within its allowed times to help.
 - A day can have no break, such as a Friday evening. It then has no warm-up after the break either.
@@ -132,9 +139,9 @@ The rules the scheduler follows, agreed on 8 December 2026. They build on the id
 **Allowed:** judging your own club's competitors, and judging straight after competing.
 
 ### Choosing judges
-- Judges the organisers marked "prefer" (`pref_` value 1) go in first.
+- Judges the organisers marked P (prefer) go in first.
 - Gaps are filled with the judges who have the most availability.
-- Judges marked "avoid" (`pref_` value 0) are only used when needed.
+- Judges marked X (avoid) are only used when needed, or, with a high strength, only as a last resort or never.
 - Expect judge numbers to be low, so judges are reused many times.
 - The organisers choose the goal: use the fewest judges each day (default), or finish as early as possible.
 - Where possible, every judge gets at least one panel off while panels are running. The lunch break doesn't count. A judge can opt to judge all day.
@@ -165,12 +172,50 @@ The rules the scheduler follows, agreed on 8 December 2026. They build on the id
   In the sample, this took the day from 3 empty places and 10 judges below level to no empty places and 4 Execution judges one level below.
 - **Competing order:** competitors who judge later that day go to the front of their flight.
 
+### Judges below the level needed (agreed 18 December 2026)
+- The organisers choose whether a CJP, DD or Execution place may go, as a last resort, to a judge below the level the class needs (`[judging] allow_below_level`, default true).
+- With false, such a place is left empty and flagged. "Things to check" then compares the plan with what allowing them would give: empty places, places with a judge below the level, people judging, and each day's finishing time.
+
 ### Organiser preferences
-- Organisers can give preferences in `data/judge_preferences.csv`, or another file with `--preferences`.
-- The file needs Name and Club columns, plus any `pref_` columns. The easiest way is to copy `07_People.csv`, fill in the `pref_` columns and save it under that name.
-- Each cell is 1 (prefer), 0 (avoid) or blank.
-- `pref_judge_dmt` and `pref_judge_tum` apply to any role on those panels.
-- `pref_all_day` = 1 means the judge is happy to judge all day with no break.
+- Organisers mark preferences in the app, or in the Excel preferences sheet it gives, or in `data/judge_preferences.csv` (or `.xlsx`), or another file with `--preferences`. A copy of `07_People.csv` with the `pref_` columns filled in still works.
+- For each judge and role, the organisers choose (agreed 18 December 2026, replacing P and X with a strength):
+  - **Always choose first if possible:** chosen first whenever they can take the place.
+  - **Prefer:** chosen before judges with no preference.
+  - **Normal:** no preference, the same as blank.
+  - **Last resort:** only used once every other way of filling the place has been tried, including a judge a level below.
+  - **Never:** never used, even if that leaves the place empty.
+- **Judging** (`pref_judging`) applies to every role. `pref_judge_dmt` and `pref_judge_tum` apply to any role on those panels. When several apply, Never wins, then Last resort, then Always, then Prefer.
+- **All day** (`pref_all_day`) = Yes means the judge is happy to judge all day with no break.
+- Older sheets still work: P (or 1, yes) is Prefer and X (or 0, no) is Last resort, and with a strength of 100, P is Always and X is Never. A Judge ID column tells apart two judges with the same name and club.
+- **The order judges are listed in** (agreed 18 December 2026): A to Z by name, then club, then whoever competes at a lower level, then whoever can judge less. Judges the same on all four are flagged, as they can't be told apart.
+
+### Display (agreed 18 December 2026)
+- A display: clubs perform a routine and are marked on how nice and inventive it is. Each club has at most one entry, and not every club enters. TrampOnline doesn't export it, so the organisers tick the clubs. It's optional (`[display] enabled`), and usually in three-day competitions or longer, but any competition can have one.
+- **When:** on the day the organisers choose (default the last day). With a start time (`start`, when the display itself starts), it goes then. Otherwise it's at the end of the day, just before set-down (on the last day, before set-down and the medal ceremony). With "finish earliest", it follows the last flight straight away.
+- **How long:** the display is a fixed length (`minutes`) or a length per club (`minutes_per_club`, 5 to 15). Its warm-up, if any, is the same (`warmup_minutes`, up to 60, or `warmup_minutes_per_club`, 1 to 15, rounded up to 5 minutes). Display set-up and set-down are 0 to 60 minutes, in 5s.
+- **The floor:** nothing else happens during the display itself. For its set-up, warm-up and set-down, the organisers choose (`*_floor`): nothing else (`closed`, default), free bouncing on chosen trampolines (`free_bouncing`, with `*_trampolines`), or competing carries on (`competing`). The lunch break never overlaps it.
+- **Judges:** anyone in the judge file who is there that day, whatever they signed up for. A separate panel: it doesn't count towards using as few judges as possible.
+  - The organisers choose how many (`judges`, head judge included), and whether they're picked (`judge_choice = "random"`) or left blank to fill in by hand (`"blank"`).
+  - The head judge is the organisers' choice (`head_judge`), or the most experienced: the highest level they compete or judge at, not necessarily both.
+  - The rest are picked at random, each time taking whoever adds most variety: a new club, men and women, a new discipline (such as only DMT or tumbling), a new level, and people who only judge.
+  - Nobody from a club in the display, unless there's no other way. Then it's flagged. `judge_seed` picks again.
+
+### Fixed classes (agreed 18 December 2026)
+- After seeing a timetable, the organisers can fix any class, then make the timetable again. A merged flight with the class in it is fixed the same way. In the settings file it's a `[[fixed]]` block.
+- What can be fixed, each optional:
+  - the day (`day`)
+  - an exact start (`start`), or the earliest and latest start (`not_before`, `not_after`). The organisers choose whether this is when the class starts competing (`time_is = "competing"`, default) or warming up (`"warmup"`).
+  - the panel (`panel`, such as `"Trampoline 2"`)
+  - a class it follows (`after`): straight after it on the same trampoline (`after_how = "next"`), or any time once it has finished competing, on any trampoline (`"later"`, default)
+- Classes fixed at a time are placed first, earliest first. A class that follows another is placed once that one is.
+- **A fix that can't be kept** (in the lunch break, the panel taken by another fixed class, a competitor needed elsewhere): the class goes at the nearest time that works, and it's flagged ("Fix not kept"). Keeping fixes counts for more than an Execution judge one level below, but never more than leaving a place empty. The break is placed to keep fixed times where it can.
+- Fixes for a class that isn't in the competition, or that follows a class on another day, are flagged.
+
+### Who is who (agreed 18 December 2026)
+- The two TrampOnline files share no ID, so a judge is the competitor with the same name and club.
+- A name and club entered twice in one discipline (not synchro, which allows several partners) is two people. Their entries are shared out in file order.
+- With more than one competitor or judge sharing a name and club, they are linked by level: the highest-level competitor with the highest-level judge (CJP, DD or Execution), and so on. With the same level, the first in each file go together.
+- Every such link is flagged for the organisers to check, along with close spellings in the same club, and they can change any link in the app. The second person with a name and club is shown as "Ann Byrne (2)".
 
 ### Paid lunch
 Everyone on a panel gets the same paid lunch, however much they judged. `13_Judges.csv` has one row per judge per day, so the rows for a day are that day's paid lunches. The count is also shown when the scheduler runs.
@@ -179,8 +224,14 @@ Everyone on a panel gets the same paid lunch, however much they judged. `13_Judg
 Agreed on 10 December 2026.
 - Each class gives at most one gold, one silver and one bronze. A class with only two entries gives gold and silver, and a class with one gives gold.
 - A class is its own medal group even when it is merged into a flight with other classes. For example, if Novice Men, Novice Women, Intermediate Men and Intermediate Women, with three each, were merged into one flight, they would still need 12 medals.
-- Guests don't count. They don't take a medal, and a class of two members and a guest gives gold and silver only.
+- Guests don't count. They don't take a medal, and a class of two members and a guest gives gold and silver only. The organisers can choose to give guests medals too (`[medals] guests_get_medals`, agreed 18 December 2026).
+- **Open and closed competitions** (agreed 18 December 2026): a competition is fully open (every club can medal, the default) or closed, with the organisers choosing the clubs in the closed category (`competition`, `closed_clubs`). For a closed competition they choose the ceremonies (`ceremonies`):
+  - one per class, open: every club can medal
+  - one per class, closed: only the closed clubs can medal, so a class may need fewer medals
+  - two per class, one open and one closed: each gives its own medals, so the count can double. The organisers choose whether both give medals or only one (`medals_for`), as the other may present something else instead.
+  - The closed results count only the closed clubs' entries.
 - A synchro pair needs a medal for each gymnast, so every synchro place needs two medals.
+- A synchro pair with a guest in it is a guest entry (agreed 18 December 2026), even if TrampOnline only marked that gymnast as a guest in another entry.
 - **Ceremony** (agreed 10 December 2026): one medal ceremony for the whole competition, at the very end of the last day, straight after set-down, ending at the day's end time. It takes 30 to 60 minutes (default 30), and the last day keeps room for it.
 
 ## Outputs
@@ -189,19 +240,18 @@ Agreed on 10 December 2026.
    - **By Class:** for each class and role, the judges needed, qualified, and one level below.
    - **Judges:** what each judge can do.
    - **Checks:** anything to look at, such as unclear availability.
-2. **The competition workbook** (`14_Competition_Workbook.xlsx`), with each sheet in this order:
-   The look follows the timetables organisers already use (ISTO 2026): Arial, bold labels and thick borders. Every panel has its own colour, which is used for its timetable column, its judging panels and its flights. Competing is the darker shade and warm-up the lighter one.
-   1. **Timetable:** each day as a grid, with panels across and 5-minute rows down.
-      - Each flight's warm-up and competing time is a block on its panel, in the panel's colour, with its times, number of competitors and minutes each.
-      - Set-up (if the day has one), the general warm-up, the lunch break, the Elite Walkout, the warm-up after lunch, set-down (if the day has one) and, on the last day, free bouncing and the medal ceremony run across every panel.
-      - A trampoline kept for free bouncing is shaded.
-      - Anything to check, such as a tight day, is listed at the top.
-   2. **Judges:**
-      - the paid-lunch count for each day
-      - "Things to check": how many places use a judge below the level needed, and that panels are kept qualified before keeping the number of judges down
-      - each day's panels by discipline, each with its roles across (CJP, Ex1 to Ex4, DD, HD1, HD2 and so on) and each judge's name and club, with flagged judges highlighted, a Note row where needed and empty places in red
-      - every judge's day, and whether they get a break
-   3. **Competitors:**
-      - a card for every flight group, by day and discipline, with each flight's panel and times and its competitors in competing order
-      - every competitor A to Z, with their day, warm-up and competing times, panel and place in the order
-   4. **Medals:** the medal ceremony's time, the medals to order for each day, then each day's classes by discipline, with their entries, guests and the gold, silver and bronze each needs.
+2. **The competition workbook** (`14_Competition_Workbook.xlsx`). The look follows the timetables organisers already use (ISTO 2026): Arial, bold labels and thick borders, with headings capitalised in UK English. Every panel has its own colour, used for its timetable column, its judging panels and its flights. Competing is the darker shade and warm-up the lighter one. The sheets, in order (agreed 18 December 2026):
+   1. **Timetable:** each day, with its date, as a grid with panels across and 5-minute rows down.
+      - Each flight's warm-up and competing time is a block on its panel, with its times, number of competitors and minutes each.
+      - Set-up, the general warm-up, the lunch break, the Elite Walkout, the warm-up after lunch, the display (with its clubs in its own block), set-down and, on the last day, free bouncing and the medal ceremony run across every panel.
+      - Free bouncing is shaded: a trampoline kept free, trampolines open while only the elites compete, and any allowed during the display's set-up, warm-up or set-down.
+      - Jobs outside competition time are notes, and anything to check is listed at the top.
+      - A one-day timetable keeps its panel headings pinned while scrolling. With two or more days the full timetable isn't pinned, as Excel can only pin one set of rows per sheet, and the first day's headings would sit over the second day.
+   - **Timetable - <day>** (agreed 18 December 2026): with two or more days, each day also has its own sheet straight after the full timetable, the same but with only that day and its things to check, and its panel headings pinned.
+   2. **Judges:** the paid-lunch count, things to check, each day's panels by discipline with each judge's name and club (flagged judges highlighted, empty places in red), and the display's judges.
+   3. **Judges' Days:** every judge's day: their panels, minutes, whether they get a break, and what they compete in.
+   4. **Running Order:** each day's panels side by side, one column per panel, with its flight groups in the order they run and their competitors in competing order.
+   5. **Classes:** every class from the lowest level to the highest, with its day, panel, times and competitors, so competitors can find themselves.
+   6. **Competitors A to Z:** every competitor, with their day, warm-up and competing times, place in the order, class and panel.
+   7. **Medals:** the medal ceremony's time, how medals are awarded, the medals to order for each day, then each class's entries, guests, closed entries (in a closed competition) and medals.
+3. **The display's judges** (`16_Display_Judges.csv`), when there is a display: one row per place, with the role (head judge first), the name, club, what they compete in, the level they judge up to, and any note, such as a judge from a club in the display.

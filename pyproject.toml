@@ -1,7 +1,7 @@
 [project]
 name = "trampoline-competition-scheduler"
 version = "0.2.0"
-description = "Organise TrampOnline competitor and judge exports into flights, people and (later) schedules."
+description = "Plan a trampoline competition from TrampOnline exports: flights, timetable, judging panels, display and medals."
 readme = "README.md"
 license = "MIT"
 requires-python = ">=3.15"

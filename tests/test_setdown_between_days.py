@@ -50,8 +50,8 @@ def test_a_set_down_between_days_takes_the_usual_time_unless_changed(tmp_path):
 
 
 @pytest.mark.parametrize("text, message", [
-    ("setdown = true\nsetdown_minutes = 0", "between 5 and 30"),
-    ("setdown = true\nsetdown_minutes = 35", "between 5 and 30"),
+    ("setdown = true\nsetdown_minutes = 0", "between 5 and 180"),
+    ("setdown = true\nsetdown_minutes = 185", "between 5 and 180"),
     ("setdown = true\nsetdown_minutes = 12", "multiple of 5"),
     ("setdown_minutes = 10", "only used with setdown = true"),
 ])

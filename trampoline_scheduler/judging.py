@@ -22,7 +22,8 @@ How judges are chosen:
   likely to be fully qualified, then DDs, then Execution, then HD. Within a
   role, the group with the fewest possible judges goes first.
 - For each place, the judge with the best score is chosen:
-  - organiser preferences: "prefer" (1) first, "avoid" (0) only when needed
+  - organiser preferences: Always first, then Prefer; Last resort only once
+    everything else has been tried, and Never not at all
   - with the goal "fewest_judges", judges already judging that day first, so
     as few people as possible are used; otherwise the least busy first
   - a judge whose own preferred role matches
@@ -38,13 +39,12 @@ How judges are chosen:
   so they're free as soon as possible.
 """
 
-import csv
 from dataclasses import dataclass, field
-from pathlib import Path
-
 from .eligibility import can_fill
 from .levels import LEVEL_NAMES
-from .people import person_key
+from .preferences import (
+    ALWAYS, CHOICES, LAST_RESORT, NEVER, PREFER, load_preferences, resolve_preferences,
+)
 from .settings import FEWEST_JUDGES, PANEL_ROLES, Settings
 from .timetable import afternoon_start, apply_competing_order, clock
 
@@ -76,7 +76,10 @@ OWN_PREFERENCE = {
     "recorder": ("manual_scorekeeper", "digital_scorekeeper"), "marshal": "marshal",
 }
 
-PREFERENCES_FILE = "judge_preferences.csv"
+PREFERENCES_FILE = "judge_preferences.csv"  # Or judge_preferences.xlsx.
+ANY_ROLE = "pref_judging"
+
+__all__ = ["load_preferences"]  # Still offered here, as before.
 
 # A judge busy for less than this in a day doesn't need a break.
 BREAK_NEEDED_AFTER = 120
@@ -96,7 +99,7 @@ class Place:
     levels_below: int = 0   # How far below the needed level the judge is.
     not_signed_up: bool = False  # For a role without a level: they didn't sign up for it.
     no_break: bool = False  # Taking this place left the judge without a break.
-    preference: int | None = None  # The organisers' 1 or 0 for this judge and role.
+    preference: str | None = None  # The organisers' choice for this judge and role, None for Normal.
 
     @property
     def needed_level(self):
@@ -114,8 +117,8 @@ class Place:
             notes.append("Not signed up for this role")
         if self.no_break:
             notes.append("Leaves the judge without a break")
-        if self.preference == 0:
-            notes.append("Marked avoid")
+        if self.preference == LAST_RESORT:
+            notes.append("Marked last resort")
         return "; ".join(notes)
 
 
@@ -143,42 +146,6 @@ class JudgingPlan:
     @property
     def flagged(self):
         return [p for p in self.places if p.judge is not None and p.note]
-
-
-def load_preferences(path):
-    """
-    Organiser preferences from a CSV with Name, Club and any pref_ columns.
-
-    A copy of 07_People.csv with the pref_ columns filled in works. Each cell
-    is 1 (prefer), 0 (avoid) or blank. "Yes" and "No" work too. Returns
-    {person key: {column: 1 or 0}}, or {} when there is no file.
-    """
-    if path is None or not Path(path).exists():
-        return {}
-    preferences = {}
-    with open(path, encoding="utf-8-sig", newline="") as file:
-        for row in csv.DictReader(file):
-            name, club = (row.get("Name") or "").strip(), (row.get("Club") or "").strip()
-            if not name:
-                continue
-            values = {}
-            for column, value in row.items():
-                if column and column.startswith("pref_"):
-                    parsed = _preference_value(value)
-                    if parsed is not None:
-                        values[column] = parsed
-            if values:
-                preferences[person_key(name, club)] = values
-    return preferences
-
-
-def _preference_value(value):
-    text = str(value or "").strip().casefold()
-    if text in ("1", "1.0", "yes", "y", "prefer"):
-        return 1
-    if text in ("0", "0.0", "no", "n", "avoid"):
-        return 0
-    return None
 
 
 def _overlaps(a_start, a_end, b_start, b_end):
@@ -251,6 +218,8 @@ class _DayJudging:
                     self.competing.setdefault(key, []).append((flight.warmup_start, flight.end))
                     self.busy.setdefault(key, []).append((flight.warmup_start, flight.end))
         self.judged = {}     # person key -> places taken today
+        # Whether anyone is kept to a last resort.
+        self.any_strong_x = any(LAST_RESORT in values.values() for values in preferences.values())
 
     def free(self, person, start, end):
         return not any(_overlaps(start, end, s, e) for s, e in self.busy.get(person.key, ()))
@@ -258,28 +227,36 @@ class _DayJudging:
     def keeps_break(self, person, start, end):
         if not self.settings.judging.judge_breaks:
             return True
-        if self.preferences.get(person.key, {}).get(ALL_DAY) == 1:
+        if self.preferences.get(person.key, {}).get(ALL_DAY):
             return True
         busy = self.busy.get(person.key, []) + [(start, end)]
         return _has_break(busy, self.windows, self.settings.judging.judge_break_minutes)
 
     def preference(self, person, place):
+        """
+        The organisers' choice for this judge in this place, or None for
+        Normal. Never wins, then Last resort, then Always, then Prefer.
+        """
         prefs = self.preferences.get(person.key, {})
-        values = [prefs.get(PREFERENCE_FOR_ROLE[place.role]),
-                  prefs.get(PREFERENCE_FOR_DISCIPLINE.get(place.group.discipline))]
-        values = [v for v in values if v is not None]
-        if 0 in values:
-            return 0
-        return 1 if values else None
+        values = {prefs.get(ANY_ROLE), prefs.get(PREFERENCE_FOR_ROLE[place.role]),
+                  prefs.get(PREFERENCE_FOR_DISCIPLINE.get(place.group.discipline))}
+        return next((choice for choice in (NEVER, LAST_RESORT, ALWAYS, PREFER) if choice in values), None)
+
+    def never(self, person, place):
+        return self.preference(person, place) == NEVER
+
+    def last_resort(self, person, place):
+        """Only used once every other way of filling the place has been tried."""
+        return self.preference(person, place) == LAST_RESORT
 
     def score(self, person, place, level):
         """Lower is better."""
         score = 0
         preference = self.preference(person, place)
-        if preference == 1:
+        if preference == ALWAYS:
+            score -= 10 ** 6
+        elif preference == PREFER:
             score -= 100
-        elif preference == 0:
-            score += 100
         taken = len(self.judged.get(person.key, ()))
         if self.settings.judging.goal == FEWEST_JUDGES:
             score -= 50 if taken else 0
@@ -312,14 +289,20 @@ class _DayJudging:
         needed = place.group.judge_level
         attempts = [(needed, True, True), (needed, True, False)]
         if place.role in LEVELLED:
-            for level in range(needed - 1, 0, -1):
+            lowest = 1 if self.settings.judging.allow_below_level else needed
+            for level in range(needed - 1, lowest - 1, -1):
                 attempts += [(level, True, True), (level, True, False)]
         else:
             attempts += [(needed, False, True), (needed, False, False)]
 
-        for level, signed_up, keep_break in attempts:
+        # Judges marked X strongly are only tried once everything else has been.
+        tries = [(attempt, False) for attempt in attempts]
+        if self.any_strong_x:
+            tries += [(attempt, True) for attempt in attempts]
+        for (level, signed_up, keep_break), strong_x in tries:
             options = [p for p in self.candidates(place, on_panel, level, signed_up)
-                       if not keep_break or self.keeps_break(p, place.start, place.end)]
+                       if (not keep_break or self.keeps_break(p, place.start, place.end))
+                       and not self.never(p, place) and self.last_resort(p, place) == strong_x]
             if not options:
                 continue
             judge = min(options, key=lambda p: self.score(p, place, level))
@@ -373,7 +356,7 @@ def _front_load_judges(day_plan, judged):
 
 def fill_day(day_plan, people, settings, preferences=None):
     """Fill one day's judging places. Returns (places, {person key: places taken})."""
-    day = _DayJudging(day_plan, people, settings, preferences or {})
+    day = _DayJudging(day_plan, people, settings, resolve_preferences(preferences or {}, people))
     places = _day_places(day_plan, settings)
     possible = {id(p): day.possible(p) for p in places}
     places.sort(key=lambda p: (ROLE_ORDER.index(p.role), possible[id(p)], p.start, p.group.name))
@@ -540,7 +523,7 @@ def day_rater(people, settings, preferences=None):
 def assign_judges(timetable, people, preferences=None):
     """Fill every judging place on every day of the timetable."""
     settings = timetable.settings
-    preferences = preferences or {}
+    preferences = resolve_preferences(preferences or {}, people)
     plan = JudgingPlan(settings, [])
 
     for day_plan in timetable.days:
@@ -559,7 +542,8 @@ def assign_judges(timetable, people, preferences=None):
     known = {p.key for p in people.values()}
     for key in preferences:
         if key not in known:
-            plan.notes.append(("Preference for someone not found", f"{key[0]} ({key[1]})"))
+            who = f"judge id {key[1]}" if key[0] == "judge_id" else f"{key[0]} ({key[1]})"
+            plan.notes.append(("Preference for someone not found", who))
     return plan
 
 

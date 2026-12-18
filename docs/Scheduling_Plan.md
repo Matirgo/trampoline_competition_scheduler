@@ -1,6 +1,6 @@
 # Scheduling Plan
 
-These notes were moved from `trampoline_scheduler.ipynb` unchanged, when the notebook's code moved into the `trampoline_scheduler` package. The competitor master rows, synchro partner column, name and club matching and the `pref_` columns described below are now built by `trampoline_scheduler/people.py` and written to `data/created_files/07_People.csv`, with anything unmatched listed in `08_Match_Report.csv`.
+These notes were moved from `trampoline_scheduler.ipynb` unchanged, when the notebook's code moved into the `trampoline_scheduler` package. The competitor master rows, synchro partner column, name and club matching and the `pref_` columns described below are now built by `trampoline_scheduler/people.py` and written to `data/created_files/07_People.csv`, with anything unmatched listed in `08_Match_Report.csv`. Everything planned here, and much more, is now built: see the README for what the scheduler does and `docs/Scheduling_Rules.md` for the rules it follows.
 
 ## Merging Competitor Data with Judging Data
 To this point, two major files have been created.

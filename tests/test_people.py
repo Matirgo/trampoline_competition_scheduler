@@ -70,25 +70,62 @@ def test_both_synchro_partners_get_the_entry_with_each_other_as_partner():
     assert ann.entries[0].entry_id == cara.entries[0].entry_id == 5
 
 
-def test_report_lists_unmatched_duplicates_and_unknown_levels():
+def test_report_lists_unmatched_people_and_unknown_levels():
     _, report = build_people(
         competitor_rows(
             (1, "Ann Byrne", "DCU", "Novice Women", "TRI", None, False, 1.0),
-            (2, "Ann Byrne", "DCU", "Advanced Women", "TRI", None, False, 1.0),
             (3, "Dan Ryan", "UCD", "Disability (any category)", "TRI", None, False, 1.0),
         ),
-        judges(
-            judge_row(10, "Ann Byrne", "DCU"),
-            judge_row(11, "Eve Walsh", "TCD"),
-            judge_row(12, "Eve Walsh", "TCD"),
-        ),
+        judges(judge_row(10, "Ann Byrne", "DCU"), judge_row(11, "Eve Walsh", "TCD")),
     )
     assert [n for n, _, _ in report.competitors_without_judging] == ["Dan Ryan"]
     assert [n for n, _, _ in report.judges_without_entries] == ["Eve Walsh"]
-    assert [n for n, _, _ in report.duplicate_competitors] == ["Ann Byrne"]
-    assert [n for n, _, _ in report.duplicate_judges] == ["Eve Walsh"]
     assert [n for n, _, _ in report.unknown_levels] == ["Dan Ryan"]
-    assert len(report.rows()) == 5
+    assert len(report.rows()) == 3
+
+
+def test_two_competitors_with_one_name_and_club_are_linked_to_judges_by_level():
+    people, report = build_people(
+        competitor_rows(
+            (1, "Ann Byrne", "DCU", "Novice Women", "TRI", None, False, 1.0),
+            (2, "Ann Byrne", "DCU", "Elite Women", "TRI", None, False, 1.0),
+        ),
+        judges(judge_row(10, "Ann Byrne", "DCU", judge_form="Novice / 6", judge_difficulty="No"),
+               judge_row(11, "Ann Byrne", "DCU", judge_form="Elite / 2")),
+    )
+    first, second = people[person_key("Ann Byrne", "DCU")], people[(*person_key("Ann Byrne", "DCU"), 2)]
+    assert [e.class_name for e in first.entries] == ["Novice Women"]
+    assert [e.class_name for e in second.entries] == ["Elite Women"]
+    assert (first.judging.judge_id, second.judging.judge_id) == (10, 11)  # The Elite judge is the Elite gymnast.
+    assert second.label == "Ann Byrne (2)"
+    [(name, _, detail)] = report.same_name_and_club
+    assert name == "Ann Byrne" and "linked by level" in detail
+
+
+def test_with_the_same_level_the_first_in_each_file_go_together():
+    people, report = build_people(
+        competitor_rows((1, "Ann Byrne", "DCU", "Novice Women", "TRI", None, False, 1.0)),
+        judges(judge_row(10, "Ann Byrne", "DCU"), judge_row(11, "Ann Byrne", "DCU")),
+    )
+    key = person_key("Ann Byrne", "DCU")
+    assert people[key].judging.judge_id == 10
+    assert people[(*key, 2)].judging.judge_id == 11 and not people[(*key, 2)].is_competing
+    assert report.same_name_and_club
+
+
+def test_the_organisers_can_change_who_is_who():
+    rows = competitor_rows((1, "Ann Byrne", "DCU", "Novice Women", "TRI", None, False, 1.0),
+                           (2, "Cara Dunne", "DCU", "Novice Women", "TRI", None, False, 1.0))
+    key = person_key("Ann Byrne", "DCU")
+    # A judge entered under another spelling is Cara, and Ann's judge entry isn't her.
+    people, report = build_people(rows, judges(judge_row(10, "Ann Byrne", "DCU"), judge_row(11, "Kara Dunne", "DCU")),
+                                  links={11: person_key("Cara Dunne", "DCU"), 10: None})
+    assert people[person_key("Cara Dunne", "DCU")].judging.judge_id == 11
+    assert people[key].judging is None
+    assert people[(*key, 2)].judging.judge_id == 10 and not people[(*key, 2)].is_competing
+    # A link to someone who isn't there is reported and matched as usual.
+    people, report = build_people(rows, judges(judge_row(10, "Ann Byrne", "DCU")), links={10: ("nobody", "dcu")})
+    assert people[key].judging.judge_id == 10 and report.links_not_used
 
 
 def synchro(entry_id, names, level):

@@ -121,7 +121,8 @@ def test_with_four_trampolines_one_is_kept_for_free_bouncing():
     assert [p.name for p in plan.unused_trampolines] == ["Trampoline 4"]
     # Besides free bouncing for everyone at the end of the last day.
     free = [r for r in timetable_rows(timetable) if r["Activity"] == "Free bouncing" and r["Panel"] != "All panels"]
-    assert [r["Panel"] for r in free] == ["Trampoline 4"]
+    # Trampoline 4 all day, and trampoline 3 while only the elites compete on trampoline 1 after lunch.
+    assert sorted(r["Panel"] for r in free) == ["Trampoline 3", "Trampoline 4"]
 
     timetable, plan = plan_for(SAMPLE_ROWS, with_venue(trampolines=4, free_bouncing=False))
     assert plan.trampolines_used == 4 and plan.unused_trampolines == []
@@ -265,8 +266,11 @@ def test_the_elite_walkout_comes_straight_after_the_break_and_leads_into_the_eli
     rows = timetable_rows(timetable)
     walkout, = [r for r in rows if r["Activity"] == "Elite Walkout"]
     assert (walkout["Start"], walkout["End"], walkout["Panel"]) == ("13:00", "13:05", "All panels")
-    after, = [r for r in rows if r["Activity"] == "Warm-up after break"]
-    assert after["Start"] == "13:05" and after["Panel"] == "All other panels"
+    # Only the elites compete after lunch, so there's no warm-up after the break for anyone else,
+    # and trampoline 3, at least one away from the elites on trampoline 1, has free bouncing.
+    assert "Warm-up after break" not in [r["Activity"] for r in rows]
+    free = [(r["Start"], r["Panel"]) for r in rows if r["Activity"] == "Free bouncing" and r["Start"] == "13:05"]
+    assert free == [("13:05", "Trampoline 3")]
 
 
 def test_with_room_the_elites_compete_on_their_own():

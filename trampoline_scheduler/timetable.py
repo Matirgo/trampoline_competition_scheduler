@@ -46,8 +46,10 @@ import random
 from dataclasses import dataclass, field
 
 from .settings import (
+    AFTER_NEXT, FLOOR_FREE_BOUNCING, TIME_IS_COMPETING, display_blocked, display_phases, display_start,
+    panel_name,
     ALL_TRAMPOLINES, FEWEST_JUDGES, FEWEST_TRAMPOLINES, FREE_BOUNCING_FROM, Settings, minutes_of, previous_day,
-    setdown_minutes, setup_minutes,
+    off_timetable_jobs, setdown_minutes, setup_minutes,
 )
 
 TRAMPOLINE, DMT, TUMBLING = "Trampoline", "DMT", "Tumbling"
@@ -115,6 +117,13 @@ WARMUPS_OVERLAP = 300
 # warm-ups apart, then with them overlapping.
 KEEP_APART, WARMUPS_APART, WARMUPS_SHARED = None, "warm-ups apart", "warm-ups shared"
 FIRST, LAST = "first", "last"
+
+# What it costs a plan, set against judging_penalty, for each minute a class
+# the organisers fixed runs away from its time, and for running on another
+# panel than the one fixed. Keeping a fix comes before an Execution judge a
+# level below (200), but never before filling a place (10,000).
+FIX_MINUTE = 20
+FIX_PANEL = 300
 
 # Disciplines that ideally don't run at the same time, each with the other.
 SEPARATE_DISCIPLINES = {"TRI": "TRS", "TRS": "TRI"}
@@ -203,9 +212,12 @@ def is_elite(group):
 
 
 def has_walkout(day, groups, settings):
-    """Whether a day's plan should hold the Elite Walkout: it has elites and a break."""
-    return (day.has_break and settings.timings.elite_walkout_minutes > 0
-            and any(is_elite(g) for g in groups))
+    """
+    Whether a day's plan puts the elites straight after the break, with the
+    Elite Walkout first if there is one: the day has elites and a break.
+    With no walkout (0 minutes), the elites still go first after the break.
+    """
+    return day.has_break and any(is_elite(g) for g in groups)
 
 
 def warmup_minutes(group, settings):
@@ -266,17 +278,25 @@ def sessions(day, settings, break_start, walkout=False):
     """The stretches of the day when flights can run. `walkout` puts the Elite Walkout after the break."""
     first, last = competing_window(day, settings)
     if break_start is None:
-        return [(first, last)]
+        return _around_display([(first, last)], day, settings)
     t = settings.timings
     after = break_start + t.break_minutes + (t.elite_walkout_minutes if walkout else 0)
-    return [(first, break_start), (after + t.after_break_warmup_minutes, last)]
+    return _around_display([(first, break_start), (after + t.after_break_warmup_minutes, last)], day, settings)
+
+
+def _around_display(stretches, day, settings):
+    """`stretches` with the times the display keeps flights off the floor taken out."""
+    for block_start, block_end in display_blocked(day, settings):
+        stretches = [part for start, end in stretches
+                     for part in ((start, min(end, block_start)), (max(start, block_end), end)) if part[1] > part[0]]
+    return stretches
 
 
 def elite_sessions(day, settings, break_start):
     """When elite groups run on a day with the walkout: from the end of the walkout, so the first warms up then."""
     _, last = competing_window(day, settings)
     t = settings.timings
-    return [(break_start + t.break_minutes + t.elite_walkout_minutes, last)]
+    return _around_display([(break_start + t.break_minutes + t.elite_walkout_minutes, last)], day, settings)
 
 
 def afternoon_start(plan, settings):
@@ -298,8 +318,10 @@ def break_options(day, settings):
     t = settings.timings
     first, last = competing_window(day, settings)
     earliest, latest = minutes_of(t.break_earliest), minutes_of(t.break_latest)
+    blocked = display_blocked(day, settings)
     options = [b for b in range(earliest, latest + 5, 5)
-               if first < b and b + t.break_minutes + t.after_break_warmup_minutes < last]
+               if first < b and b + t.break_minutes + t.after_break_warmup_minutes < last
+               and not any(b < e and s < b + t.break_minutes + t.after_break_warmup_minutes for s, e in blocked)]
     middle = (earliest + latest) / 2
     return sorted(options, key=lambda b: (abs(b - middle), b)) or [None]
 
@@ -538,6 +560,89 @@ def _best_panel(group, lengths, panels, day_sessions, taken, busy, elite_day, st
     return None if best is None else best[1:]
 
 
+def group_fixes(groups, settings):
+    """{id(group): FixedClass} for groups with a class the organisers fixed. A merged flight takes the first."""
+    by_class = {fix.class_name: fix for fix in settings.fixed}
+    fixes = {}
+    for group in groups:
+        fix = next((by_class[c.class_name] for c in group.classes if c.class_name in by_class), None)
+        if fix is not None:
+            fixes[id(group)] = fix
+    return fixes
+
+
+def group_of_class(groups, class_name):
+    """The group with `class_name` in it, or None."""
+    return next((g for g in groups if any(c.class_name == class_name for c in g.classes)), None)
+
+
+def _places_in_order(fix):
+    """Whether a fix decides when or where a group goes, so it's placed specially."""
+    return fix is not None and bool(fix.start or fix.not_before or fix.not_after or fix.panel or fix.after)
+
+
+def _off_by(value, low, high):
+    """How far `value` is outside low to high (either may be None)."""
+    if low is not None and value < low:
+        return low - value
+    if high is not None and value > high:
+        return value - high
+    return 0
+
+
+def _fixed_window(fix, lengths, before):
+    """
+    (earliest, latest) warm-up start for a fixed group, either None, and the
+    panel it must use (None for any). `before` is the flights of the class it
+    follows on this day, if any.
+    """
+    low, high = fix.window
+    offset = lengths[0][0] if fix.time_is == TIME_IS_COMPETING else 0
+    low = None if low is None else low - offset
+    high = None if high is None else high - offset
+    if before:
+        last = max(before, key=lambda f: f.end)
+        if fix.after_how == AFTER_NEXT:
+            return last.end, last.end, last.panel
+        # Once it has finished: competing starts no sooner than its end.
+        low = max(low, last.end - lengths[0][0]) if low is not None else last.end - lengths[0][0]
+    return low, high, None
+
+
+def _fixed_start(group, lengths, panels, day_sessions, taken, busy, elite_day, staffed, mode, fix, before):
+    """
+    (panel, intervals, pins) for a group the organisers fixed: in its window
+    if it can, otherwise at the nearest time that works. Among times as near,
+    one the judges can staff comes first, then the earliest. None if it
+    can't go anywhere.
+    """
+    low, high, must = _fixed_window(fix, lengths, before)
+    allowed = [p for p in panels if p.kind == PANEL_KIND.get(group.discipline)]
+    if must is not None and must in allowed:
+        allowed = [must]
+    elif fix.panel:
+        named = [p for p in allowed if panel_name(p.kind, p.number) == fix.panel]
+        allowed = named or allowed  # The panel may not be in use today, so flagged later.
+    total = sum(w + c for w, c in lengths)
+    candidates = [(_off_by(t, low, high), t + _penalty(group, panel, panels, elite_day), panel.number, t, panel)
+                  for panel in allowed for start, end in day_sessions for t in range(start, end - total + 1, 5)]
+    found = None
+    for off, _, _, t, panel in sorted(candidates, key=lambda c: c[:3]):
+        if found is not None and off > found[0]:
+            break
+        intervals = _intervals(t, lengths)
+        if _in_the_way(taken[panel], _segments(intervals)) is not None:
+            continue
+        pins = _fits(group, intervals, busy, None, mode)
+        if pins is None:
+            continue
+        if staffed is None or staffed(group, intervals):
+            return panel, intervals, pins
+        if found is None:
+            found = (off, (panel, intervals, pins))
+    return None if found is None else found[1]
+
+
 def place(groups, panels, day_sessions, stretch, settings, seed=None, walkout_sessions=None, staffing=None,
           split=False, two_places=False, synchro_apart=False):
     """
@@ -575,6 +680,20 @@ def place(groups, panels, day_sessions, stretch, settings, seed=None, walkout_se
         elite_day = any(group_level(g) >= ELITE for g in groups if PANEL_KIND.get(g.discipline) == TRAMPOLINE)
     modes = [KEEP_APART] + ([WARMUPS_APART, WARMUPS_SHARED] if two_places else [])
     placed = {discipline: [] for discipline in SEPARATE_DISCIPLINES}  # discipline -> [(start, end)]
+    # Classes the organisers fixed at a time go first, earliest first, so
+    # they get it. A class to follow another waits until that one is placed.
+    fixes = group_fixes(groups, settings)
+    exact = sorted((item for item in order if (f := fixes.get(id(item[0]))) and f.start and not f.after),
+                   key=lambda item: minutes_of(fixes[id(item[0])].start))
+    first = {id(group) for group, _ in exact}
+    order = exact + [item for item in order if id(item[0]) not in first]
+    follows = {}
+    for group, _ in order:
+        fix = fixes.get(id(group))
+        before = group_of_class(groups, fix.after) if fix and fix.after else None
+        if before is not None and before is not group:
+            follows[id(group)] = before
+    by_group = {}  # id(group) -> its ScheduledFlights
 
     def apart(group, intervals):
         other = placed[SEPARATE_DISCIPLINES[group.discipline]]
@@ -585,7 +704,7 @@ def place(groups, panels, day_sessions, stretch, settings, seed=None, walkout_se
             return staff
         return lambda g, i: apart(g, i) and (staff is None or staff(g, i))
 
-    for group, group_sessions in order:
+    def put(group, group_sessions):
         lengths = flight_lengths(group, stretch, settings)
         keep_apart = [True, False] if synchro_apart and group.discipline in SEPARATE_DISCIPLINES else [False]
         # Elites after the walkout even if short of judges, before anywhere else.
@@ -597,14 +716,24 @@ def place(groups, panels, day_sessions, stretch, settings, seed=None, walkout_se
                  for separate in keep_apart
                  for splitting in ([False, True] if split else [False])]
         best = None
-        for try_sessions, try_staffed, splitting, mode in tries:
-            best = _best_panel(group, lengths, panels, try_sessions, taken, busy, elite_day, try_staffed,
-                               mode, splitting)
-            if best is not None:
-                break
+        fix = fixes.get(id(group))
+        if _places_in_order(fix):
+            # A fixed class: the nearest time to its fix, with no other last resort first.
+            before = by_group.get(id(follows[id(group)])) if id(group) in follows else None
+            for mode in modes:
+                best = _fixed_start(group, lengths, panels, day_sessions, taken, busy, elite_day, staffed,
+                                    mode, fix, before)
+                if best is not None:
+                    break
+        else:
+            for try_sessions, try_staffed, splitting, mode in tries:
+                best = _best_panel(group, lengths, panels, try_sessions, taken, busy, elite_day, try_staffed,
+                                   mode, splitting)
+                if best is not None:
+                    break
         if best is None:
             unplaced.append(group)
-            continue
+            return
         panel, intervals, (new_pins, changed) = best
         for other, pins in changed:
             other.first_entry, other.last_entry = pins[FIRST], pins[LAST]
@@ -615,12 +744,28 @@ def place(groups, panels, day_sessions, stretch, settings, seed=None, walkout_se
             scheduled = ScheduledFlight(group, number, panel, warmup_start, competing_start, end,
                                         pins.get(FIRST), pins.get(LAST))
             flights.append(scheduled)
+            by_group.setdefault(id(group), []).append(scheduled)
             for entry in flight:
                 for key in entry.person_keys:
                     busy.setdefault(key, []).append((warmup_start, end, scheduled, entry.entry_id))
         taken[panel] += _segments(intervals)
         if group.discipline in placed:
             placed[group.discipline] += [(warmup_start, end) for warmup_start, _, end in intervals]
+
+    queue, waiting, done = list(order), {}, set()
+    while queue or waiting:
+        if not queue:  # Classes following each other round in a circle: place the rest as they are.
+            queue = [item for items in waiting.values() for item in items]
+            waiting = {}
+            follows.clear()
+        group, group_sessions = queue.pop(0)
+        before = follows.get(id(group))
+        if before is not None and id(before) not in done:
+            waiting.setdefault(id(before), []).append((group, group_sessions))
+            continue
+        put(group, group_sessions)
+        done.add(id(group))
+        queue[0:0] = waiting.pop(id(group), [])
     return flights, unplaced
 
 
@@ -713,7 +858,7 @@ def quality(flights, break_start, walkout, day, groups, rate, settings):
     the last resorts used (last_resort_cost), and synchro alongside
     individual trampoline (synchro_cost).
     """
-    score = elite_cost(flights) + last_resort_cost(flights) + synchro_cost(flights)
+    score = elite_cost(flights) + last_resort_cost(flights) + synchro_cost(flights) + fix_cost(flights, settings)
     if rate is not None:
         candidate = DayPlan(day, groups, flights=flights, break_start=break_start)
         _settle_break(candidate, walkout, settings)
@@ -774,7 +919,45 @@ def elite_cost(flights):
     return cost
 
 
-def plan_cost(flights, break_start, panels, breaks):
+def fix_cost(flights, settings):
+    """What a plan costs for running fixed classes away from their fixes: see FIX_MINUTE and FIX_PANEL."""
+    return sum(FIX_MINUTE * minutes + (FIX_PANEL if wrong_panel else 0)
+               for _, _, minutes, wrong_panel in fix_misses(flights, settings))
+
+
+def fix_misses(flights, settings):
+    """(group, fix, minutes away, wrong panel) for each fixed class not run as fixed on this day."""
+    if not settings.fixed or not flights:
+        return []
+    groups = list({id(f.group): f.group for f in flights}.values())
+    by_group = {}
+    for flight in flights:
+        by_group.setdefault(id(flight.group), []).append(flight)
+    misses = []
+    for group in groups:
+        fix = group_fixes([group], settings).get(id(group))
+        if fix is None:
+            continue
+        mine = sorted(by_group[id(group)], key=lambda f: f.number)
+        first = mine[0]
+        when = first.start if fix.time_is == TIME_IS_COMPETING else first.warmup_start
+        low, high = fix.window
+        minutes = _off_by(when, low, high)
+        wrong_panel = bool(fix.panel) and panel_name(first.panel.kind, first.panel.number) != fix.panel
+        before = group_of_class(groups, fix.after) if fix.after else None
+        if before is not None and before is not group:
+            last = max(by_group[id(before)], key=lambda f: f.end)
+            if fix.after_how == AFTER_NEXT:
+                minutes += abs(first.warmup_start - last.end)
+                wrong_panel = wrong_panel or first.panel != last.panel
+            else:
+                minutes += max(last.end - first.start, 0)
+        if minutes or wrong_panel:
+            misses.append((group, fix, minutes, wrong_panel))
+    return misses
+
+
+def plan_cost(flights, break_start, panels, breaks, settings=None):
     """
     How good a plan is, lower being better, in minutes.
 
@@ -795,6 +978,8 @@ def plan_cost(flights, break_start, panels, breaks):
                 cost += 60 if level >= ELITE else 15 if level == ADVANCED else 0
     if break_start is not None and breaks and breaks[0] is not None:
         cost += abs(break_start - breaks[0]) / 10  # breaks[0] is the closest to the middle.
+    if settings is not None:
+        cost += fix_cost(flights, settings)
     return cost
 
 
@@ -861,7 +1046,7 @@ def plan_day(day, groups, settings, rate=None, staffing=None):
                                 (flights, unplaced), on = attempt(chosen, stretch, seed, break_start, split, two,
                                                                   apart)
                                 if not unplaced:
-                                    cost = plan_cost(flights, break_start, chosen, breaks)
+                                    cost = plan_cost(flights, break_start, chosen, breaks, settings)
                                     fits.append((cost, break_start, on, flights, (seed, split, two, apart)))
                     if fits:
                         score, (_, break_start, on, flights, how) = _best_fit(fits, day, groups, rate, settings)
@@ -928,7 +1113,7 @@ def _settle_break(plan, walkout, settings):
     if plan.break_start is not None and all(f.end <= plan.break_start for f in plan.flights):
         plan.break_start = None
     plan.walkout_start = None
-    if walkout and plan.break_start is not None and any(
+    if walkout and settings.timings.elite_walkout_minutes and plan.break_start is not None and any(
             is_elite(f.group) and f.warmup_start >= plan.break_start for f in plan.flights):
         plan.walkout_start = plan.break_start + settings.timings.break_minutes
 
@@ -944,6 +1129,7 @@ def day_capacity(day, settings, kind):
     minutes = last - first
     if day.has_break:
         minutes -= settings.timings.break_minutes + settings.timings.after_break_warmup_minutes
+    minutes -= sum(e - s for s, e in display_blocked(day, settings))
     count = sum(1 for p in venue_panels(settings) if p.kind == kind)
     return max(minutes, 0) * count
 
@@ -1016,6 +1202,7 @@ def build_timetable(groups, settings=None, rate=None, staffing=None):
             timetable.notes.append(("Tight day", f"{plan.day.name} only fits with about {minutes:g} minutes "
                                                  f"per competitor, less than the preferred "
                                                  f"{settings.flights.preferred_minutes_per_competitor:g}"))
+        timetable.notes += _fix_notes(plan, settings)
         timetable.notes += _elite_notes(plan, settings)
         timetable.notes += _last_resort_notes(plan)
         timetable.notes += _synchro_notes(plan)
@@ -1025,6 +1212,7 @@ def build_timetable(groups, settings=None, rate=None, staffing=None):
                 and any(f.panel.kind == TRAMPOLINE for f in plan.flights)):
             timetable.notes.append(("No free bouncing", f"{plan.day.name} needs every trampoline, so none is "
                                                         "kept free for free bouncing"))
+    timetable.notes += fixed_classes_notes(timetable, groups)
     return timetable
 
 
@@ -1044,21 +1232,88 @@ def day_wide_events(plan, settings):
         if plan.walkout_start is not None:
             events.append((after, after + t.elite_walkout_minutes, "Elite Walkout"))
             after += t.elite_walkout_minutes
-        events.append((after, after + t.after_break_warmup_minutes, "Warm-up after break"))
+        # With only the elites competing after lunch, nobody else needs a warm-up bounce.
+        if not elites_only_after_break(plan, settings):
+            events.append((after, after + t.after_break_warmup_minutes, "Warm-up after break"))
     end = plan.last_end or first
+    display = display_events(plan, settings)
+    at_end = bool(display) and settings.display.start is None
     if is_last_day(plan.day, settings) and ceremony_at_day_end(settings) and plan.flights:
         # The ceremony ends when the day does. Time left after the last flight
-        # is free bouncing, before set-down.
+        # is free bouncing, before the display, if any, and set-down.
         setdown = minutes_of(plan.day.end) - t.medal_ceremony_minutes - t.setdown_minutes
-        events.append((end, setdown, "Free bouncing"))
+        gap_end = display[0][0] if at_end else setdown
+        gaps = [(end, gap_end)]
+        for s, e, _, _ in display:  # A display with its own time splits the free bouncing.
+            gaps = [part for a, b in gaps for part in ((a, min(b, s)), (max(a, e), b)) if part[1] > part[0]]
+        events += [(a, b, "Free bouncing") for a, b in gaps]
         end = setdown
+    elif at_end:
+        end = max(end, display[-1][1])
+    events += [(s, e, a) for s, e, a, _ in display]
     # Earlier days only have set-down if the organisers say so.
-    setdown = setdown_minutes(t, plan.day, is_last_day(plan.day, settings))
-    events.append((end, end + setdown, "Set-down"))
+    last = is_last_day(plan.day, settings)
+    setdown = setdown_minutes(t, plan.day, last)
+    events.append((end, end + setdown, "Set-down" if last else plan.day.setdown_activity))
     if is_last_day(plan.day, settings):
         end += setdown
         events.append((end, end + t.medal_ceremony_minutes, "Medal ceremony"))
-    return [(s, e, a) for s, e, a in events if e > s]
+    return sorted(((s, e, a) for s, e, a in events if e > s), key=lambda event: event[0])
+
+
+def display_events(plan, settings):
+    """
+    (start, end, activity, phase) for the display's parts on this day, or [].
+    At the end of the day with "finish earliest", the display follows the
+    last flight straight away, so everyone can go home sooner.
+    """
+    start = display_start(plan.day, settings)
+    if start is None:
+        return []
+    display = settings.display
+    if display.start is None and not ceremony_at_day_end(settings) and plan.flights:
+        start = plan.last_end + display.setup.minutes + display.warmup
+    return display_phases(display, start)
+
+
+def elites_only_after_break(plan, settings):
+    """Whether the only flights after the lunch break are Elite and Elite-Pro."""
+    if plan.break_start is None:
+        return False
+    after = [f for f in plan.flights if f.warmup_start >= plan.break_start]
+    return bool(after) and all(is_elite(f.group) for f in after)
+
+
+def elite_free_bouncing(plan, settings):
+    """
+    (start, end, trampoline number) for free bouncing while only the elites
+    compete after lunch (agreed 18 December 2026): on every trampoline at
+    least one away from the elites. With elites on trampoline 1, trampoline 2
+    stays closed and the rest are open. Trampolines kept free all day already
+    have free bouncing.
+    """
+    if not elites_only_after_break(plan, settings):
+        return []
+    t = settings.timings
+    start = plan.break_start + t.break_minutes + (t.elite_walkout_minutes if plan.walkout_start is not None else 0)
+    elite = [f for f in plan.flights if f.warmup_start >= plan.break_start]
+    end = max(f.end for f in elite)
+    used = {f.panel.number for f in elite if f.panel.kind == TRAMPOLINE}
+    unused = {p.number for p in plan.unused_trampolines}
+    numbers = [n for n in range(1, settings.venue.trampolines + 1)
+               if n not in unused and all(abs(n - m) > 1 for m in used)]
+    return [(start, end, n) for n in numbers if end > start]
+
+
+def free_bouncing(plan, settings):
+    """Every (start, end, trampoline number) of free bouncing beside the flights: the display's and the elites'."""
+    return display_free_bouncing(plan, settings) + elite_free_bouncing(plan, settings)
+
+
+def display_free_bouncing(plan, settings):
+    """(start, end, trampoline number) for free bouncing allowed during the display's set-up, warm-up or set-down."""
+    return [(s, e, n) for s, e, _, phase in display_events(plan, settings) if phase.floor == FLOOR_FREE_BOUNCING
+            for n in phase.trampolines]
 
 
 def ceremony_at_day_end(settings):
@@ -1073,6 +1328,44 @@ def ceremony_at_day_end(settings):
 def _flight_name(flight):
     return (f"{flight.group.name} flight {flight.number} ({flight.panel.name}, "
             f"{clock(flight.start)}-{clock(flight.end)})")
+
+
+def _fix_notes(plan, settings):
+    """(issue, detail) for each fixed class that couldn't be run as fixed."""
+    notes = []
+    for group, fix, minutes, wrong_panel in fix_misses(plan.flights, settings):
+        first = min((f for f in plan.flights if f.group is group), key=lambda f: f.number)
+        what = []
+        if minutes:
+            what.append(f"starts competing at {clock(first.start)} (warm-up {clock(first.warmup_start)})")
+        if wrong_panel:
+            what.append(f"runs on {first.panel.name}")
+        notes.append(("Fix not kept", f"{plan.day.name}: {group.name} was fixed to {fix.describe()}, but "
+                                      f"{' and '.join(what)}, the nearest that works"))
+    return notes
+
+
+def fixed_classes_notes(timetable, groups):
+    """(issue, detail) for fixes about classes that aren't in the competition, or follow a class on another day."""
+    notes = []
+    settings = timetable.settings
+    day_of = {id(f.group): plan.day.name for plan in timetable.days for f in plan.flights}
+    for fix in settings.fixed:
+        group = group_of_class(groups, fix.class_name)
+        if group is None:
+            notes.append(("Fix not used", f"{fix.class_name} isn't a class in the competition"))
+            continue
+        if fix.after:
+            before = group_of_class(groups, fix.after)
+            if before is None:
+                notes.append(("Fix not used", f"{fix.class_name} follows {fix.after}, which isn't a class in "
+                                              "the competition"))
+            elif before is group:
+                notes.append(("Fix not used", f"{fix.class_name} and {fix.after} are merged into one flight"))
+            elif day_of.get(id(before)) != day_of.get(id(group)):
+                notes.append(("Fix not kept", f"{fix.class_name} follows {fix.after}, but they run on different "
+                                              "days. Fix them to the same day"))
+    return notes
 
 
 def _synchro_notes(plan):
@@ -1151,12 +1444,26 @@ def timetable_rows(timetable):
             "_order": (timetable.settings.day_names.index(plan.day.name), start, panel),
         })
 
+    days = timetable.settings.days
     for plan in timetable.days:
         first, _ = competing_window(plan.day, timetable.settings)
+        # Jobs outside competition time have no times: set-up before the day, a job after it.
+        before, after = off_timetable_jobs(plan.day, previous_day(plan.day, days))
+        for place, note in ((-1, before), (10 ** 6 - 1, after)):
+            if note:
+                rows.append({"Day": plan.day.name, "Start": None, "End": None, "Panel": "All panels",
+                             "Activity": note, "Flight Group": None, "Flight": None, "Competitors": None,
+                             "Minutes per Competitor": None,
+                             "_order": (timetable.settings.day_names.index(plan.day.name), place, "")})
+        bouncing = free_bouncing(plan, timetable.settings)
         for start, end, activity in day_wide_events(plan, timetable.settings):
             # The first elite flight warms up during the warm-up after the break.
             busy = any(f.warmup_start < end and start < f.end for f in plan.flights)
+            busy = busy or any(s == start and e == end for s, e, _ in bouncing)
             add(plan, start, end, "All other panels" if busy else "All panels", activity)
+        for start, end, number in bouncing:
+            add(plan, start, end, Panel(TRAMPOLINE, number, number in timetable.settings.venue.ultimates).name,
+                "Free bouncing")
         for flight in plan.flights:
             add(plan, flight.warmup_start, flight.start, flight.panel.name, "Warm-up", flight)
             add(plan, flight.start, flight.end, flight.panel.name, "Competing", flight)
@@ -1171,6 +1478,10 @@ def timetable_rows(timetable):
                          "_order": (timetable.settings.day_names.index(plan.day.name), 10 ** 6, group.name)})
 
     rows.sort(key=lambda r: r["_order"])
+    dates = {day.name: day.date for day in days}
     for row in rows:
         del row["_order"]
+    if any(dates.values()):
+        # With a date for the first day, every row says which date it is.
+        rows = [{"Day": row["Day"], "Date": dates[row["Day"]], **row} for row in rows]
     return rows

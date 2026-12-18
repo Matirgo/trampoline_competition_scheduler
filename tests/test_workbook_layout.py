@@ -49,3 +49,92 @@ def test_gaps_are_the_time_not_covered():
     assert _gaps(600, 900, [(500, 650), (640, 700), (880, 950)]) == [(700, 880)]
     assert _gaps(600, 900, []) == [(600, 900)]
     assert _gaps(600, 900, [(500, 1000)]) == []
+
+
+def test_dates_and_jobs_outside_competition_time_are_shown(tmp_path):
+    from dataclasses import replace
+
+    from trampoline_scheduler.timetable import timetable_rows
+
+    friday = DaySettings(name="Friday", start="17:00", end="21:00", has_break=False, setup="before",
+                         setdown=True, setdown_kind="partial",
+                         setdown_label="Clear the warm-up area", setdown_when="after", date="2027-03-12")
+    sunday = DaySettings(name="Sunday", end="17:00", setup="during", setup_minutes=45, date="2027-03-14")
+    saturday_move = DaySettings(name="Saturday", setdown=True, setdown_kind="move", setdown_minutes=20)
+    settings = Settings(days=(friday, sunday), venue=VenueSettings(trampolines=2, ultimates=(1,), dmt_panels=1,
+                                                                   tumbling_panels=0))
+    people, _ = build_people(competitor_rows(*ROWS), judges(*many_judges(30)), settings)
+    timetable = build_timetable(build_flight_groups(people, settings), settings)
+    path = tmp_path / "workbook.xlsx"
+    write_competition_workbook(path, timetable, assign_judges(timetable, people), count_medals(timetable, people))
+
+    text = [str(c.value) for row in load_workbook(path)["Timetable"].iter_rows() for c in row if c.value]
+    assert any(t.startswith("Friday 12 March 2027 (") for t in text)
+    assert any(t.startswith("Sunday 14 March 2027 (") for t in text)
+    assert "Set-up done before Friday" in text
+    assert "Clear the warm-up area after Friday, once competing is over" in text
+    assert any(t.startswith("Set-Up: 09:00 - 09:45") for t in text)
+
+    rows = timetable_rows(timetable)
+    assert rows[0]["Date"] == "2027-03-12" and rows[0]["Activity"] == "Set-up done before Friday"
+    assert {r["Date"] for r in rows} == {"2027-03-12", "2027-03-14"}
+
+    # An end-of-day job on the day is drawn in the organisers' wording.
+    settings = replace(settings, days=(saturday_move, DaySettings(name="Sunday", end="17:00")))
+    timetable = build_timetable(build_flight_groups(people, settings), settings)
+    write_competition_workbook(path, timetable, assign_judges(timetable, people), count_medals(timetable, people))
+    text = [str(c.value) for row in load_workbook(path)["Timetable"].iter_rows() for c in row if c.value]
+    assert any(t.startswith("Move trampolines: ") for t in text)
+
+
+def test_only_a_one_day_timetable_pins_its_panel_headings(tmp_path):
+    from openpyxl import load_workbook
+
+    sunday = DaySettings(name="Sunday", end="17:00", classes=("Elite Men",))
+    for days, pinned in (((SATURDAY,), True), ((SATURDAY, sunday), False)):
+        settings = Settings(days=days, venue=VenueSettings(trampolines=2, ultimates=(1,), dmt_panels=1,
+                                                           tumbling_panels=0))
+        people, _ = build_people(competitor_rows(*ROWS), judges(*many_judges(30)), settings)
+        timetable = build_timetable(build_flight_groups(people, settings), settings)
+        path = tmp_path / "workbook.xlsx"
+        write_competition_workbook(path, timetable, assign_judges(timetable, people))
+        assert all(p.flights for p in timetable.days)
+        assert (load_workbook(path)["Timetable"].freeze_panes is not None) == pinned
+
+
+def test_with_two_days_each_day_also_has_its_own_pinned_sheet(tmp_path):
+    from openpyxl import load_workbook
+
+    sunday = DaySettings(name="Sunday", end="17:00", classes=("Elite Men",))
+    settings = Settings(days=(SATURDAY, sunday), venue=VenueSettings(trampolines=2, ultimates=(1,), dmt_panels=1,
+                                                                     tumbling_panels=0))
+    people, _ = build_people(competitor_rows(*ROWS), judges(*many_judges(30)), settings)
+    timetable = build_timetable(build_flight_groups(people, settings), settings)
+    path = tmp_path / "workbook.xlsx"
+    write_competition_workbook(path, timetable, assign_judges(timetable, people))
+    workbook = load_workbook(path)
+    assert workbook.sheetnames[:4] == ["Timetable", "Timetable - Saturday", "Timetable - Sunday", "Judges"]
+
+    def text(name):
+        return [str(c.value) for row in workbook[name].iter_rows() for c in row if c.value]
+
+    full, saturday, sunday_sheet = text("Timetable"), text("Timetable - Saturday"), text("Timetable - Sunday")
+    assert any(t.startswith("Saturday (") for t in full) and any(t.startswith("Sunday (") for t in full)
+    assert any(t.startswith("Saturday (") for t in saturday) and not any(t.startswith("Sunday (") for t in saturday)
+    assert any(t.startswith("Sunday (") for t in sunday_sheet) and not any(t.startswith("Saturday (") for t in sunday_sheet)
+    assert any("Elite Men" in t for t in sunday_sheet) and not any("Elite Men" in t for t in saturday)
+    # The full timetable isn't pinned; each day's own sheet is.
+    assert workbook["Timetable"].freeze_panes is None
+    assert workbook["Timetable - Saturday"].freeze_panes and workbook["Timetable - Sunday"].freeze_panes
+
+
+def test_one_day_has_just_the_one_timetable_sheet(tmp_path):
+    from openpyxl import load_workbook
+
+    settings = Settings(days=(SATURDAY,), venue=VenueSettings(trampolines=2, ultimates=(1,), dmt_panels=1,
+                                                              tumbling_panels=0))
+    people, _ = build_people(competitor_rows(*ROWS), judges(*many_judges(30)), settings)
+    timetable = build_timetable(build_flight_groups(people, settings), settings)
+    path = tmp_path / "workbook.xlsx"
+    write_competition_workbook(path, timetable, assign_judges(timetable, people))
+    assert [n for n in load_workbook(path).sheetnames if n.startswith("Timetable")] == ["Timetable"]
